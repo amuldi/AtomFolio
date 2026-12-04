@@ -1,4 +1,4 @@
-const MAX_BODY_SIZE = 8 * 1024 * 1024;
+import { parseJsonBody, readRawJsonBody, RequestError } from '../../server/requestBody.mjs';
 
 export function sendJson(response, statusCode, payload, headers = {}) {
   for (const [name, value] of Object.entries(headers)) {
@@ -8,33 +8,21 @@ export function sendJson(response, statusCode, payload, headers = {}) {
 }
 
 export async function readJsonBody(request) {
-  if (request.body && typeof request.body === 'object' && !Buffer.isBuffer(request.body)) {
-    return request.body;
+  let parsed;
+  try {
+    // Vercel parses the body lazily and throws from this getter when it is not valid JSON.
+    parsed = request.body;
+  } catch {
+    throw new RequestError(400, 'Invalid JSON body.');
   }
 
-  if (typeof request.body === 'string') {
-    return request.body ? JSON.parse(request.body) : {};
+  if (parsed && typeof parsed === 'object' && !Buffer.isBuffer(parsed)) {
+    return parsed;
   }
 
-  return new Promise((resolve, reject) => {
-    let body = '';
+  if (typeof parsed === 'string') {
+    return parseJsonBody(parsed);
+  }
 
-    request.on('data', (chunk) => {
-      body += chunk;
-      if (Buffer.byteLength(body) > MAX_BODY_SIZE) {
-        reject(new Error('Request body too large.'));
-        request.destroy();
-      }
-    });
-
-    request.on('end', () => {
-      try {
-        resolve(body ? JSON.parse(body) : {});
-      } catch {
-        reject(new Error('Invalid JSON body.'));
-      }
-    });
-
-    request.on('error', reject);
-  });
+  return readRawJsonBody(request);
 }
