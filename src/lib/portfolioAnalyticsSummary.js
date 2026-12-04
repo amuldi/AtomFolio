@@ -332,7 +332,7 @@ export function resolveHoldingPosition(item, options) {
   return resolvePosition(item, 0, options);
 }
 
-function resolvePosition(item, index, { fxRates, baseCurrency } = {}) {
+function resolvePosition(item, index, { fxRates, baseCurrency, preferLive = true } = {}) {
   const shares = parseNumber(findFieldValue(item?.fields, FIELD_CANDIDATES.shares));
   const buyPrice = parseNumber(findFieldValue(item?.fields, FIELD_CANDIDATES.buyPrice));
   const currentPrice = parseNumber(findFieldValue(item?.fields, FIELD_CANDIDATES.currentPrice));
@@ -414,8 +414,14 @@ function resolvePosition(item, index, { fxRates, baseCurrency } = {}) {
     (Number.isFinite(buyPrice) && buyPrice > 0 && Number.isFinite(shares) && shares > 0
       ? buyPrice * shares
       : null);
+  // Once a live quote is attached, the uploaded 평가금액/손익 are stale: keeping them showed a live
+  // 현재가 next to a 수익률 that didn't follow from it. Needs shares and a cost to recompute from;
+  // dated history points pass preferLive:false and keep what was recorded.
+  const livePrice = Number(item?.latestPrice);
+  const useLive = preferLive && livePrice > 0 && shares > 0 && buyAmountInPurchaseCurrency > 0;
   // 평가금액 — always in the security's own native/quote currency.
   const marketValueInNativeCurrency =
+    (useLive ? livePrice * shares : null) ??
     explicitMarketValue ??
     (Number.isFinite(currentPrice) && currentPrice > 0 && Number.isFinite(shares) && shares > 0
       ? currentPrice * shares
@@ -431,7 +437,7 @@ function resolvePosition(item, index, { fxRates, baseCurrency } = {}) {
       ? buyAmount * (1 + storedReturnRate / 100)
       : null);
   const profitAmount =
-    (Number.isFinite(explicitProfitAmount) ? convertTo(explicitProfitAmount, nativeCurrency) : null) ??
+    (!useLive && Number.isFinite(explicitProfitAmount) ? convertTo(explicitProfitAmount, nativeCurrency) : null) ??
     (Number.isFinite(marketValue) && Number.isFinite(buyAmount) ? marketValue - buyAmount : null);
 
   // A same-currency purchase (bought and quoted in the same currency — the common case: a US
@@ -615,7 +621,7 @@ function extractTimelinePoint(item, currencyOptions) {
   // rows from several different holdings (see portfolio_test1.csv-style daily-value exports), so
   // each point needs converting to one common currency before profitFlow sums them by period —
   // otherwise a single foreign-holding day in the series would spike/crater that period's total.
-  const position = resolvePosition(item, 0, currencyOptions);
+  const position = resolvePosition(item, 0, { ...currencyOptions, preferLive: false });
   const returnRate = position.returnRate;
   const profitAmount = position.profitAmount;
 

@@ -16,6 +16,14 @@ export function applyEnrichedRowsToEntry(entry, seedItems, enrichedItems, { coll
     (seedItems ?? []).map((seed, index) => [seed, enrichedItems?.[index] ?? seed]),
   );
   const swap = (row) => enrichedBySeed.get(row) ?? row;
+  // A failed lookup hands the seed row back untouched. Only holdings that actually received
+  // something new may change; rebuilding the others from timeline rows dropped their live price.
+  const refreshedKeys = new Set(
+    [...enrichedBySeed].filter(([seed, next]) => next !== seed).map(([seed]) => identityKey(seed)),
+  );
+  if (!refreshedKeys.size) {
+    return entry;
+  }
   const timeline = Array.isArray(entry?.timelineItems) ? entry.timelineItems : [];
   const items = Array.isArray(entry?.items) ? entry.items : [];
   const timelineHits = timeline.filter((row) => enrichedBySeed.has(row)).length;
@@ -25,7 +33,11 @@ export function applyEnrichedRowsToEntry(entry, seedItems, enrichedItems, { coll
   let nextItems = items;
   if (timelineHits > 0) {
     nextTimeline = timeline.map(swap);
-    nextItems = collapse(nextTimeline);
+    const previousByKey = new Map(items.map((item) => [identityKey(item), item]));
+    nextItems = collapse(nextTimeline).map((item) => {
+      const key = identityKey(item);
+      return refreshedKeys.has(key) ? item : (previousByKey.get(key) ?? item);
+    });
   } else if (itemHits > 0) {
     nextItems = collapse(items.map(swap));
   } else {

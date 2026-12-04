@@ -181,7 +181,9 @@ function LiveCard({ fund, insider, drift, quoteStatus, language }) {
   if (!fund && !insider) return null;
   const isBuzz = fund?.source === 'ApeWisdom';
   const isFiling = fund && !isBuzz;
-  const next = isFiling && fund.source === '13F' ? nextFilingDeadline(fund.period) : null;
+  // Bundled snapshot funds carry no source; they are all 13F filings.
+  const source = fund?.source ?? '13F';
+  const next = isFiling && source === '13F' ? nextFilingDeadline(fund.period) : null;
   let note;
   if (isBuzz) {
     note = en
@@ -189,8 +191,8 @@ function LiveCard({ fund, insider, drift, quoteStatus, language }) {
       : '지난 24시간 동안 이 커뮤니티에서 가장 많이 언급된 종목이에요. 언급 수는 몇 분마다 새로 읽어 와요.';
   } else if (isFiling) {
     note = en
-      ? `${fund.source} filings come out up to 45 days after a quarter ends, so the holdings are as of ${fund.period}. Prices are live, and new filings are checked every 5 minutes${next ? ` (the next is due around ${next})` : ''}.`
-      : `${fund.source} 공시는 분기가 끝나고 최대 45일 뒤에야 나와서, 보유 내역은 ${fund.period} 기준이에요. 가격은 지금 시세를 반영했고, 새 공시는 5분마다 확인해요${next ? ` (다음 공시는 ${next}쯤)` : ''}.`;
+      ? `${source} filings come out up to 45 days after a quarter ends, so the holdings are as of ${fund.period}. Prices are live, and new filings are checked every 5 minutes${next ? ` (the next is due around ${next})` : ''}.`
+      : `${source} 공시는 분기가 끝나고 최대 45일 뒤에야 나와서, 보유 내역은 ${fund.period} 기준이에요. 가격은 지금 시세를 반영했고, 새 공시는 5분마다 확인해요${next ? ` (다음 공시는 ${next}쯤)` : ''}.`;
   } else {
     note = en
       ? `Form 4 is filed within two business days of a trade, the fastest public record there is. "Now" compares today's price with the price of that trade.`
@@ -233,7 +235,7 @@ function LiveCard({ fund, insider, drift, quoteStatus, language }) {
         </p>
       ) : null}
       {fund?.url ? (
-        <small className="guru-live__filed">{`${fund.source ?? '13F'} · ${en ? 'filed' : '제출'} ${fund.filed ?? ''}`}</small>
+        <small className="guru-live__filed">{`${source} · ${en ? 'filed' : '제출'} ${fund.filed ?? ''}`}</small>
       ) : null}
     </div>
   );

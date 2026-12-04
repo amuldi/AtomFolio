@@ -711,7 +711,7 @@ function scoreWikidataSearchHit(hit, identifiers) {
     score += 1.2;
   }
 
-  if (/(givenname|surname|disambiguation|album|song|film|wikimedia|fictional)/.test(hitDescription)) {
+  if (/(givenname|surname|disambiguation|album|song|film|wikimedia|fictional|calendar|dateingregorian)/.test(hitDescription)) {
     score -= 6;
   }
 
@@ -846,19 +846,6 @@ async function getWikidataEntitySnapshot(entityId) {
   } catch {
     return null;
   }
-}
-
-function collectSecurityIdentifiers(item) {
-  return [
-    item.code,
-    item.ticker,
-    item.name,
-    item.companyName,
-    item.label,
-    ...(item.fields ?? []).map((field) => field.value),
-  ]
-    .map((value) => String(value ?? '').trim())
-    .filter(Boolean);
 }
 
 function collectYahooFinanceIdentifiers(item) {
@@ -1110,7 +1097,9 @@ function buildYahooLiveKnowledge(item, snapshot) {
 }
 
 async function findWikidataEntityId(item) {
-  const identifiers = collectSecurityIdentifiers(item);
+  // Only identifying fields: searching every CSV value matched the "평가일" date to a calendar-day
+  // entity, which then replaced the company name.
+  const identifiers = collectYahooFinanceIdentifiers(item);
   const normalizedIdentifiers = identifiers.map((value) => normalizeSecurityKey(value)).filter(Boolean);
   const tickerCandidates = [
     ...new Set(
@@ -1131,7 +1120,7 @@ async function findWikidataEntityId(item) {
         (value) =>
           value.length >= 2 &&
           !/^\d{4,8}$/.test(value) &&
-          !/^[A-Z]{1,10}(?:\.[A-Z]{1,3})?$/i.test(value),
+          !/^[A-Z]{1,10}(?:\.[A-Z]{1,3})?$/.test(value),
       ),
     ),
   ];

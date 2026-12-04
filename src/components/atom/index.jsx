@@ -13,6 +13,9 @@ import { parseLabelReturn, resolveWashTone } from './washTone.js';
 
 export { resolveWashTone };
 
+// Draws every electron a bit larger than its layout radius so color and size read at a glance.
+const NODE_EMPHASIS = 1.18;
+
 export function SketchAtom({
   atom,
   phase,
@@ -27,15 +30,16 @@ export function SketchAtom({
   // 0.1 effective alpha, nearly invisible on a bright/glossy Retina panel. See
   // atomfolio-atom-two-layer-opacity memory note: same two-layer mechanism as the light-mode bug,
   // never revisited for dark mode's own low-depth values.
-  const softOpacity = 0.22 + atom.depth * 0.19 + atom.hoverMix * 0.07;
-  const shadowOpacity = 0.3 + atom.depth * 0.3 + atom.hoverMix * 0.08;
-  const mainOpacity = 0.45 + atom.depth * 0.48 + atom.hoverMix * 0.08;
+  const softOpacity = 0.12 + atom.depth * 0.14 + atom.hoverMix * 0.07;
+  const shadowOpacity = 0.18 + atom.depth * 0.22 + atom.hoverMix * 0.08;
+  const mainOpacity = 0.6 + atom.depth * 0.4 + atom.hoverMix * 0.08;
   const scale = atom.scale * (0.86 + atom.depth * 0.1);
   // Electron size encodes quantity held, so perspective is damped for the node itself: at full
   // strength a big holding at the back drew smaller than a small one at the front. Depth still
   // reads through bond strokes and opacity.
   const sizeScale = (1 + (atom.scale - 1) * 0.3) * (0.92 + atom.depth * 0.06);
   const nodeScale =
+    NODE_EMPHASIS *
     sizeScale *
     ((atom.isSelected ? 0.92 : atom.isGroupMatch ? 0.91 : 0.9) +
       atom.hoverMix * 0.055 +
@@ -57,19 +61,19 @@ export function SketchAtom({
         className="stroke-soft"
         d={lineLayers[2]}
         opacity={Math.min(1, softOpacity * dimFactor * focusBoost)}
-        strokeWidth={0.88 + scale * 0.3}
+        strokeWidth={0.6 + scale * 0.2}
       />
       <path
         className="stroke-shadow"
         d={lineLayers[1]}
         opacity={Math.min(1, shadowOpacity * dimFactor * focusBoost)}
-        strokeWidth={1.3 + scale * 0.58}
+        strokeWidth={0.8 + scale * 0.3}
       />
       <path
         className="stroke-main"
         d={lineLayers[0]}
         opacity={Math.min(1, mainOpacity * dimFactor * focusBoost)}
-        strokeWidth={0.98 + scale * 0.46}
+        strokeWidth={1.15 + scale * 0.55}
       />
 
       <g
@@ -90,7 +94,7 @@ export function SketchAtom({
             className="node-glow"
             cx="0"
             cy="0"
-            r={atom.node * (1.35 + washTone.glow * 1.5)}
+            r={atom.node * (1.3 + washTone.glow * 1.2)}
             fill={washTone.direction > 0 ? 'url(#node-glow-up)' : 'url(#node-glow-down)'}
             opacity={Math.min(
               1,
@@ -107,7 +111,7 @@ export function SketchAtom({
             d={atom.nodePaths[1]}
             opacity={Math.min(
               1,
-              (0.2 + washTone.strength * 0.66) * (0.6 + atom.depth * 0.4) * dimFactor,
+              (0.62 + washTone.strength * 0.38) * (0.74 + atom.depth * 0.26) * dimFactor,
             )}
           />
         ) : null}
@@ -116,18 +120,18 @@ export function SketchAtom({
           d={atom.nodePaths[0]}
           opacity={Math.min(
             1,
-            (0.4 + atom.depth * 0.26 + atom.hoverMix * 0.12) * dimFactor * focusBoost,
+            (0.22 + atom.depth * 0.2 + atom.hoverMix * 0.12) * dimFactor * focusBoost,
           )}
-          strokeWidth={1.08}
+          strokeWidth={0.8}
         />
         <path
           className="node-main"
           d={atom.nodePaths[1]}
           opacity={Math.min(
             1,
-            (0.6 + atom.depth * 0.38 + atom.hoverMix * 0.08) * dimFactor * focusBoost,
+            (0.74 + atom.depth * 0.26 + atom.hoverMix * 0.08) * dimFactor * focusBoost,
           )}
-          strokeWidth={1.24}
+          strokeWidth={1.6}
         />
         <circle
           className="node-hit"
@@ -215,70 +219,148 @@ function resolveLabelLayout(atom) {
 // Rough on-screen box of a label in SVG units (13.5px name line + 10.5px detail line). Hangul and
 // other wide glyphs take ~1.6x a Latin character.
 const LABEL_CHAR_WIDTH = 7.2;
-const LABEL_BOX_PADDING = 4;
-function estimateLabelBox(atom, layout, text) {
+const DETAIL_CHAR_WIDTH = 5.8;
+const LABEL_BOX_PADDING = 3;
+// Half-width of the area labels stay in (the viewBox is 640 wide).
+const LABEL_EDGE = 316;
+// Offsets tried in order when a label's natural spot is taken: up/down first, then sideways.
+const LABEL_OFFSETS = [
+  [0, 0], [0, 18], [0, -18], [0, 32], [0, -32], [0, 46], [0, -46],
+  [56, 0], [-56, 0], [56, 28], [-56, 28], [56, -28], [-56, -28],
+  [104, 0], [-104, 0], [104, 28], [-104, 28], [104, -28], [-104, -28],
+];
+
+function textUnits(text) {
   let units = 0;
   for (const char of String(text ?? '')) {
     units += /[\u3000-\u9fff\uac00-\ud7af]/.test(char) ? 1.6 : 1;
   }
-  const width = units * LABEL_CHAR_WIDTH + LABEL_BOX_PADDING * 2;
-  const originX = layout.noteX + layout.baseX;
+  return units;
+}
+
+// Bigger electrons get bigger handwriting, so the label hierarchy matches the size hierarchy.
+function resolveLabelScale(atom) {
+  return Number.isFinite(atom.sizeRatio) ? 0.86 + 0.34 * Math.sqrt(atom.sizeRatio) : 1;
+}
+
+function estimateLabelBox(atom, layout, text) {
+  const scale = resolveLabelScale(atom);
+  // The detail line ("8.2% · ▼12.8% · …") is often wider than the name, so measure both.
+  const width =
+    (Math.max(textUnits(text) * LABEL_CHAR_WIDTH, textUnits(buildLabelDetail(atom)) * DETAIL_CHAR_WIDTH) +
+      LABEL_BOX_PADDING * 2) *
+    scale;
+  const originX = layout.noteX + layout.baseX * scale;
   const left =
     layout.anchor === 'start' ? originX : layout.anchor === 'end' ? originX - width : originX - width / 2;
   return {
     left,
     right: left + width,
-    top: layout.noteY - 16,
-    bottom: layout.noteY + (atom.detail ? 18 : 4),
+    top: layout.noteY - 14 * scale,
+    bottom: layout.noteY + (atom.issue ? 31 : 17) * scale,
   };
 }
 
-// While the atom spins, two nodes can project to nearly the same spot and their names print on
-// top of each other. Place labels greedily by priority (selected, hovered, then nearest to the
-// viewer) and fade any label whose box would overlap one already placed.
-export function computeOccludedLabelIds(atoms, maxLength = null) {
+function boxesOverlap(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+// While the atom spins, two nodes can project to nearly the same spot. Place labels greedily by
+// priority (selected, hovered, then nearest to the viewer): slide a colliding label to
+// a free spot, preferably one that doesn't cover an electron either, and fade it only when every
+// spot collides with another label.
+// Electrons whose projections land on top of each other are nudged apart on screen, so each one
+// stays visible and clickable. Overlap is resolved gradually (a few relaxation passes over the
+// shortfall), which keeps the motion continuous while the atom turns.
+export function separateAtoms(atoms, passes = 4) {
+  const next = atoms.map((atom) => ({ ...atom }));
+  for (let pass = 0; pass < passes; pass += 1) {
+    for (let i = 0; i < next.length; i += 1) {
+      for (let j = i + 1; j < next.length; j += 1) {
+        const a = next[i];
+        const b = next[j];
+        const minimum = ((a.node ?? 8) + (b.node ?? 8)) * 1.2;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= minimum) {
+          continue;
+        }
+        // Coincident centers have no direction of their own: part them sideways.
+        const ux = distance > 0.01 ? dx / distance : 1;
+        const uy = distance > 0.01 ? dy / distance : 0;
+        const push = (minimum - distance) / 2;
+        a.x -= ux * push;
+        a.y -= uy * push;
+        b.x += ux * push;
+        b.y += uy * push;
+      }
+    }
+  }
+  return next;
+}
+
+export function computeLabelPlacements(atoms, maxLength = null) {
   const ordered = [...atoms].sort((left, right) => {
     const score = (atom) =>
       (atom.isSelected ? 10 : 0) + (atom.hoverMix ?? 0) * 5 + (atom.dimmed ? -5 : 0) + (atom.depth ?? 0);
     return score(right) - score(left);
   });
+  const nodeBoxes = atoms.map((atom) => {
+    const radius = (atom.node ?? 8) * 1.2;
+    return { left: atom.x - radius, right: atom.x + radius, top: atom.y - radius, bottom: atom.y + radius };
+  });
   const placed = [];
-  const occluded = new Set();
+  const placements = new Map();
 
   for (const atom of ordered) {
     const box = estimateLabelBox(atom, resolveLabelLayout(atom), truncateLabelText(atom.label, maxLength));
-    const overlaps = placed.some(
-      (other) =>
-        box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top,
-    );
-    if (overlaps && !atom.isSelected && !(atom.hoverMix > 0.5)) {
-      occluded.add(atom.id);
+    // A long name on an outermost electron would run past the stage and under the drawer.
+    const inward = Math.max(0, -LABEL_EDGE - box.left) - Math.max(0, box.right - LABEL_EDGE);
+    const candidates = LABEL_OFFSETS.map(([offsetX, dy]) => {
+      const dx = Math.min(Math.max(offsetX + inward, -LABEL_EDGE - box.left), LABEL_EDGE - box.right);
+      return {
+        dx,
+        dy,
+        box: { left: box.left + dx, right: box.right + dx, top: box.top + dy, bottom: box.bottom + dy },
+      };
+    });
+    const free = candidates.filter((candidate) => !placed.some((other) => boxesOverlap(candidate.box, other)));
+    const best =
+      free.find((candidate) => !nodeBoxes.some((node) => boxesOverlap(candidate.box, node))) ?? free[0];
+    const forced = atom.isSelected || atom.hoverMix > 0.5;
+
+    if (best) {
+      placed.push(best.box);
+      placements.set(atom.id, { dx: best.dx, dy: best.dy, occluded: false });
     } else {
-      placed.push(box);
+      if (forced) {
+        placed.push(box);
+      }
+      placements.set(atom.id, { dx: inward, dy: 0, occluded: !forced });
     }
   }
 
-  return occluded;
+  return placements;
 }
 
-export function AtomLabel({ atom, maxLength = null, occluded = false }) {
+export function AtomLabel({ atom, maxLength = null, occluded = false, dx = 0, dy = 0 }) {
   const { direction, anchor, baseX, noteX, noteY } = resolveLabelLayout(atom);
   const opacity =
-    (0.58 + atom.depth * 0.32 + atom.hoverMix * 0.08) *
+    (0.74 + atom.depth * 0.26 + atom.hoverMix * 0.08) *
     (atom.dimmed ? 0.24 : atom.isSelected ? 1.06 : atom.isGroupMatch ? 1.03 : 1) *
     (occluded ? 0.08 : 1);
   // Only the name gets clamped, not the detail (return %) line below it — that's already short
   // ("+12.3%") and truncating it could hide the sign, which matters a lot more than a few extra
   // characters of a company name do.
   const labelText = truncateLabelText(atom.label, maxLength);
-  // Bigger electrons get bigger handwriting, so the label hierarchy matches the size hierarchy.
-  const labelScale = Number.isFinite(atom.sizeRatio) ? 0.86 + 0.34 * Math.sqrt(atom.sizeRatio) : 1;
+  const labelScale = resolveLabelScale(atom);
   const detailText = buildLabelDetail(atom);
 
   return (
     <g
       className="label-note"
-      transform={`translate(${format(noteX)} ${format(noteY)}) rotate(${format(
+      transform={`translate(${format(noteX + dx)} ${format(noteY + dy)}) rotate(${format(
         atom.labelTilt + direction.x * 1.5,
       )}) scale(${format(labelScale)})`}
       style={{ opacity }}
@@ -443,7 +525,7 @@ export function PortfolioPreviewAtom({ entry, slot, onSelect, returnFor }) {
 }
 
 export function AtomSketch({
-  atoms,
+  atoms: projectedAtoms,
   pulse,
   centerMotion,
   centerClickBurst,
@@ -462,13 +544,14 @@ export function AtomSketch({
   onKeyboardSelect,
 }) {
   const phase = pulse * Math.PI * 2;
+  const atoms = separateAtoms(projectedAtoms);
   const backAtoms = atoms
     .filter((atom) => atom.position.z < 0)
     .sort((left, right) => left.position.z - right.position.z);
   const frontAtoms = atoms
     .filter((atom) => atom.position.z >= 0)
     .sort((left, right) => left.position.z - right.position.z);
-  const occludedLabelIds = computeOccludedLabelIds(atoms, maxLabelLength);
+  const labelPlacements = computeLabelPlacements(atoms, maxLabelLength);
   const centerGlowDrift = standalone ? (Math.sin(centerMotion * 0.56 - 0.6) * 0.5 + 0.5) : 0;
   const centerBlinkWave = standalone ? (Math.sin(centerMotion * 1.74 - 0.85) * 0.5 + 0.5) : 0;
   const centerScale = standalone
@@ -494,9 +577,6 @@ export function AtomSketch({
       aria-label={ariaLabel}
     >
       <defs>
-        <filter id="smudge" x="-25%" y="-25%" width="150%" height="150%">
-          <feGaussianBlur stdDeviation="0.52" />
-        </filter>
         <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
           <feGaussianBlur stdDeviation="4.8" result="blur" />
           <feMerge>
@@ -565,7 +645,7 @@ export function AtomSketch({
         ))}
       </g>
 
-      <g className="sketch-core" filter="url(#smudge)">
+      <g className="sketch-core">
         {backAtoms.map((atom) => (
           <SketchAtom
             key={`back-${atom.id}`}
@@ -770,7 +850,9 @@ export function AtomSketch({
             key={`label-${atom.id}`}
             atom={atom}
             maxLength={maxLabelLength}
-            occluded={occludedLabelIds.has(atom.id)}
+            occluded={labelPlacements.get(atom.id)?.occluded}
+            dx={labelPlacements.get(atom.id)?.dx}
+            dy={labelPlacements.get(atom.id)?.dy}
           />
         ))}
       </g>

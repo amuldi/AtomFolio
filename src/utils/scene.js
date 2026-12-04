@@ -294,10 +294,32 @@ function buildAtomLayoutFields(item, fallbackLabel, resolveLabel) {
   };
 }
 
+// Past this many electrons the atom is unreadable and each rebuild stalls the page.
+export const MAX_ATOM_NODES = 40;
+
+function largestByWeight(items, weightFor) {
+  if (items.length <= MAX_ATOM_NODES) {
+    return items;
+  }
+  const weightOf = (item) => {
+    const value = typeof weightFor === 'function' ? Number(weightFor(item)) : NaN;
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  const keep = new Set(
+    items
+      .map((item, index) => ({ index, weight: weightOf(item) }))
+      .sort((left, right) => right.weight - left.weight || left.index - right.index)
+      .slice(0, MAX_ATOM_NODES)
+      .map(({ index }) => index),
+  );
+  return items.filter((_, index) => keep.has(index));
+}
+
 export function generateAtomLayout(items, options = {}) {
   const resolveLabel =
     typeof options.resolveLabel === 'function' ? options.resolveLabel : defaultResolveAtomLabel;
-  const visibleItems = filterPortfolioItemsForAtomScene(items);
+  const eligibleItems = filterPortfolioItemsForAtomScene(items);
+  const visibleItems = largestByWeight(eligibleItems, options.weightFor);
 
   if (!visibleItems.length) {
     return [];
@@ -312,7 +334,11 @@ export function generateAtomLayout(items, options = {}) {
     return Number.isFinite(value) && value > 0 ? value : 0;
   });
   const maxWeight = Math.max(0, ...rawWeights);
-  const weightTotal = rawWeights.reduce((sum, value) => sum + value, 0);
+  // Shares are of the whole portfolio, including holdings too small to get an electron.
+  const weightTotal = eligibleItems.reduce((sum, item) => {
+    const value = typeof options.weightFor === 'function' ? Number(options.weightFor(item)) : NaN;
+    return sum + (Number.isFinite(value) && value > 0 ? value : 0);
+  }, 0);
   // Electron size follows the holding's quantity (shares) when `sizeFor` is given: fewer shares,
   // smaller electron. Weight still drives the "28%" share in the label. Without any quantities
   // (e.g. a CSV with no 수량 column) size falls back to weight.
@@ -326,8 +352,9 @@ export function generateAtomLayout(items, options = {}) {
   // Live return per holding (computed from price, not the entry-time `detail` text) so every
   // electron can be tinted, including holdings whose stored detail is empty.
   const returnOf = (index) => {
-    const value =
-      typeof options.returnFor === 'function' ? Number(options.returnFor(visibleItems[index])) : NaN;
+    const raw = typeof options.returnFor === 'function' ? options.returnFor(visibleItems[index]) : null;
+    // Number(null) is 0, which would label an unknown return as "0.00%".
+    const value = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     return Number.isFinite(value) ? value : null;
   };
   const issueOf = (index) =>

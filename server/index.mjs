@@ -28,6 +28,7 @@ import {
   sendWorkspaceAccessError,
 } from './workspaceAccess.mjs';
 import { resolveClientKey } from './rateLimit.mjs';
+import { readRawJsonBody, safeDecodePath } from './requestBody.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,7 +37,6 @@ const distRoot = path.join(projectRoot, 'dist');
 const shouldServeStatic = process.argv.includes('--static');
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '127.0.0.1';
-const MAX_BODY_SIZE = 8 * 1024 * 1024;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -60,30 +60,6 @@ function sendJson(response, statusCode, payload, headers = {}) {
   response.end(JSON.stringify(payload));
 }
 
-function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
-    let body = '';
-
-    request.on('data', (chunk) => {
-      body += chunk;
-      if (Buffer.byteLength(body) > MAX_BODY_SIZE) {
-        reject(new Error('Request body too large.'));
-        request.destroy();
-      }
-    });
-
-    request.on('end', () => {
-      try {
-        resolve(body ? JSON.parse(body) : {});
-      } catch {
-        reject(new Error('Invalid JSON body.'));
-      }
-    });
-
-    request.on('error', reject);
-  });
-}
-
 function getWorkspaceContextFromUrl(request, requestUrl, requiredRole) {
   return resolveWorkspaceRequestContext({
     headers: request.headers,
@@ -94,12 +70,17 @@ function getWorkspaceContextFromUrl(request, requestUrl, requiredRole) {
 }
 
 async function serveStaticAsset(requestPath, response) {
+  const decodedPath = safeDecodePath(requestPath.split('?')[0]);
+  if (decodedPath == null || decodedPath.includes('\0')) {
+    sendJson(response, 400, { error: 'Malformed request path.' });
+    return;
+  }
+
   if (!shouldServeStatic || !existsSync(distRoot)) {
     sendJson(response, 404, { error: 'Not found.' });
     return;
   }
 
-  const decodedPath = decodeURIComponent(requestPath.split('?')[0]);
   const sanitizedPath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
   let assetPath = path.join(distRoot, sanitizedPath === '/' ? 'index.html' : sanitizedPath);
 
@@ -123,10 +104,10 @@ async function serveStaticAsset(requestPath, response) {
   }
 }
 
-const server = http.createServer(async (request, response) => {
+async function handleRequest(request, response) {
   const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? `${host}:${port}`}`);
   const sendApiJson = (statusCode, payload, headers) => sendJson(response, statusCode, payload, headers);
-  const readBody = () => readJsonBody(request);
+  const readBody = () => readRawJsonBody(request);
   const clientKey = resolveClientKey(request);
 
   if (requestUrl.pathname === '/api/health') {
@@ -316,7 +297,12 @@ const server = http.createServer(async (request, response) => {
       requestUrl,
       request.method === 'GET' ? 'viewer' : 'editor',
     );
-    const portfolioId = decodeURIComponent(requestUrl.pathname.replace('/api/portfolio/', '')).trim();
+    const decodedId = safeDecodePath(requestUrl.pathname.replace('/api/portfolio/', ''));
+    if (decodedId == null) {
+      sendApiJson(400, { error: 'Malformed request path.' });
+      return;
+    }
+    const portfolioId = decodedId.trim();
 
     if (!workspaceContext.ok) {
       sendWorkspaceAccessError(workspaceContext, sendApiJson);
@@ -339,6 +325,18 @@ const server = http.createServer(async (request, response) => {
   }
 
   sendJson(response, 405, { error: 'Method not allowed.' });
+}
+
+// One bad request must never take the process down.
+const server = http.createServer((request, response) => {
+  handleRequest(request, response).catch((error) => {
+    console.error('[atomfolio-backend] request failed:', error);
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    sendJson(response, 500, { error: 'Internal server error.' });
+  });
 });
 
 server.listen(port, host, () => {

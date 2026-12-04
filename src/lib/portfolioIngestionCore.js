@@ -1540,8 +1540,21 @@ function inspectPortfolioTable(text) {
   };
 }
 
+// "hello world" or "this is not a portfolio": two or more words, none capitalised after the first.
+const PROSE_LINE_PATTERN = /^[A-Za-z][a-z'’]*(?:\s+[a-z'’]+)+[.,!?]?$/;
+
+function isProseRow(row) {
+  const cells = row.map((cell) => String(cell ?? '').trim()).filter(Boolean);
+  return cells.length === 1 && PROSE_LINE_PATTERN.test(cells[0]);
+}
+
 function buildParsedItems(inspection) {
-  const { bodyRows, headerLabels, fieldKeys, headers, indexes } = inspection;
+  const { headerLabels, fieldKeys, headers, indexes, hasDetectedHeader } = inspection;
+  // Without a header there is nothing saying a line is a security name, so sentences are dropped.
+  // A text file of prose used to turn into holdings, which enrichment then renamed at random.
+  const bodyRows = hasDetectedHeader
+    ? inspection.bodyRows
+    : inspection.bodyRows.filter((row) => !isProseRow(row));
   const {
     tickerIndex,
     nameIndex,

@@ -45,6 +45,10 @@
 
 .label-main,
 .label-detail {
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3px;
+  stroke-linejoin: round;
   fill: rgba(var(--atom-ink), 0.9);
   font-family:
     'Bradley Hand',
@@ -64,7 +68,7 @@
 }
 
 .label-detail {
-  fill: rgba(var(--atom-ink), 0.72);
+  fill: rgba(var(--atom-ink), 0.88);
   /* 14px, not 13.5px's old 10.5px pair — measured against the shared AtomLabel component's own
      internal detail-vs-main scale, the old 10.5px rendered detail text ~40% the height of the main
      label even at the widget's default size, well under comfortable legibility. 14px brings it to

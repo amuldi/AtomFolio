@@ -50,6 +50,7 @@ import {
   getLiveMarketDataWithCache,
   getMarketDataCacheStats,
 } from './marketDataCache.mjs';
+import { requestErrorStatus } from './requestBody.mjs';
 
 const RATE_LIMITS = {
   'market-live': { limit: 30 },
@@ -278,6 +279,11 @@ export async function handleMarketLiveRequest({ method, query, clientKey, sendJs
 
     sendJson(200, await getLiveMarketDataWithCache({ ticker, name }));
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      recordApiError('market-live', 'market-live-timeout', error);
+      sendJson(504, { error: 'Quote lookup timed out. Check the ticker.', code: 'market-live-timeout' });
+      return;
+    }
     sendProviderError(sendJson, error, 'Market data fetch failed.', 'market-live-failed');
   }
 }
@@ -602,14 +608,25 @@ export async function handleMarketNewsRequest({ method, query, clientKey, sendJs
       pageItems = filled;
     }
 
-    sendJson(200, {
-      ...payload,
-      items: pageItems,
-      page,
-      pageSize,
-      totalCount: allItems.length,
-      hasMore: start + pageItems.length < allItems.length,
-    });
+    // Public headlines, so the CDN may answer the next visitor at once and refresh behind it.
+    // A cold fetch takes several seconds. Explicit refreshes and degraded results are not cached.
+    const cacheHeaders =
+      refreshKey || payload.stale
+        ? undefined
+        : { 'Cache-Control': 'public, s-maxage=150, stale-while-revalidate=3600' };
+
+    sendJson(
+      200,
+      {
+        ...payload,
+        items: pageItems,
+        page,
+        pageSize,
+        totalCount: allItems.length,
+        hasMore: start + pageItems.length < allItems.length,
+      },
+      cacheHeaders,
+    );
   } catch (error) {
     sendProviderError(sendJson, error, 'Market news fetch failed.', 'market-news-failed');
   }
@@ -661,7 +678,7 @@ export async function handleSecurityEnrichRequest({ method, readBody, clientKey,
     });
   } catch (error) {
     recordApiError('security-enrichment', 'security-enrichment-failed', error);
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Security enrichment failed.'),
     });
   }
@@ -695,7 +712,7 @@ export async function handlePortfolioIngestRequest({ method, readBody, clientKey
     sendJson(200, await ingestPortfolioText(fileName, text));
   } catch (error) {
     recordApiError('portfolio-ingest', 'portfolio-ingest-failed', error);
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Portfolio ingestion failed.'),
     });
   }
@@ -748,7 +765,7 @@ export async function handlePortfolioCollectionRequest({
     sendMethodNotAllowed(sendJson);
   } catch (error) {
     recordApiError('portfolio', 'portfolio-collection-failed', error, { method, workspaceId });
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Portfolio API failed.'),
     });
   }
@@ -781,7 +798,7 @@ export async function handlePortfolioImportsRequest({
     sendMethodNotAllowed(sendJson);
   } catch (error) {
     recordApiError('portfolio-imports', 'portfolio-imports-failed', error, { method, workspaceId });
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Import history API failed.'),
     });
   }
@@ -847,7 +864,7 @@ export async function handlePortfolioItemRequest({
       workspaceId,
       portfolioId,
     });
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Portfolio API failed.'),
     });
   }
@@ -911,7 +928,7 @@ export async function handleWorkspaceClaimGuestRequest({
     sendJson(payload.ok ? 200 : payload.statusCode || 400, payload);
   } catch (error) {
     recordApiError('workspace', 'workspace-claim-failed', error);
-    sendJson(500, {
+    sendJson(requestErrorStatus(error), {
       error: errorMessage(error, 'Workspace claim failed.'),
     });
   }

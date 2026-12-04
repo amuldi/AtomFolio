@@ -80,9 +80,11 @@ import {
   createAtomState,
   createSceneCameraRig,
   generateAtomLayout,
+  MAX_ATOM_NODES,
   projectPoint,
   trackballVector,
 } from './utils/scene.js';
+import { filterPortfolioItemsForAtomScene } from './utils/portfolioItems.js';
 import { DEFAULT_USD_KRW_RATE, collectExtraQuoteCurrencies, formatCurrencyAmount } from './utils/currency.js';
 import {
   AtomSketch as AtomSketchView,
@@ -1492,6 +1494,9 @@ async function readPortfolioFile(file) {
   return bestText;
 }
 
+// Long enough to read a file name plus what is wrong with it.
+const PORTFOLIO_ERROR_VISIBLE_MS = 8000;
+
 async function ingestPortfolioTextViaApi(fileName, text) {
   const response = await fetch('/api/portfolio/ingest', {
     method: 'POST',
@@ -2412,6 +2417,31 @@ function createManualPortfolioItem(row, index) {
   };
 }
 
+// Stable reference: a fresh [] on every render re-ran the atom layout effect forever on the empty
+// first screen ("Maximum update depth exceeded").
+const NO_PORTFOLIO_ITEMS = [];
+
+// The last live USD/KRW rate, so a reload (or a failed lookup) doesn't value the same holdings
+// at the built-in fallback and show a different total.
+const USD_KRW_STORAGE_KEY = 'atomfolio:usd-krw-rate';
+
+function readStoredUsdKrwRate() {
+  try {
+    const stored = Number(window.localStorage.getItem(USD_KRW_STORAGE_KEY));
+    return stored > 0 ? stored : DEFAULT_USD_KRW_RATE;
+  } catch {
+    return DEFAULT_USD_KRW_RATE;
+  }
+}
+
+function storeUsdKrwRate(rate) {
+  try {
+    window.localStorage.setItem(USD_KRW_STORAGE_KEY, String(rate));
+  } catch {
+    // Private mode or full storage: the live rate still applies for this visit.
+  }
+}
+
 export default function App() {
   const shellRef = useRef(null);
   const svgRef = useRef(null);
@@ -2611,7 +2641,7 @@ export default function App() {
   const [baseCurrency, setBaseCurrency] = useState(() =>
     readStoredOption(STORAGE_KEYS.baseCurrency, BASE_CURRENCY_OPTIONS, 'KRW'),
   );
-  const [usdKrwRate, setUsdKrwRate] = useState(DEFAULT_USD_KRW_RATE);
+  const [usdKrwRate, setUsdKrwRate] = useState(readStoredUsdKrwRate);
   // KRW per unit of any other currency a holding trades in (INR, JPY, ...). Without these, such a
   // holding's price was treated as 원 (₹7.64 counted as ₩7.64).
   const [extraKrwRates, setExtraKrwRates] = useState({});
@@ -3315,6 +3345,7 @@ export default function App() {
 
     const controller = new AbortController();
     let active = true;
+    let retryId;
 
     const loadUsdKrwRate = async () => {
       try {
@@ -3330,8 +3361,12 @@ export default function App() {
         }
 
         setUsdKrwRate(nextRate);
+        storeUsdKrwRate(nextRate);
       } catch {
-        // Keep the fallback exchange rate when the live FX lookup is unavailable.
+        // Keep the last known rate and try again soon rather than waiting for the next interval.
+        if (active) {
+          retryId = window.setTimeout(loadUsdKrwRate, 20 * 1000);
+        }
       }
     };
 
@@ -3339,6 +3374,7 @@ export default function App() {
     const intervalId = window.setInterval(loadUsdKrwRate, 15 * 60 * 1000);
 
     return () => {
+      window.clearTimeout(retryId);
       active = false;
       controller.abort();
       window.clearInterval(intervalId);
@@ -3754,10 +3790,10 @@ export default function App() {
 
     const fadeId = window.setTimeout(() => {
       setPortfolioErrorClosing(true);
-    }, 3000);
+    }, PORTFOLIO_ERROR_VISIBLE_MS);
     const clearId = window.setTimeout(() => {
       clearPortfolioError();
-    }, 3600);
+    }, PORTFOLIO_ERROR_VISIBLE_MS + 600);
 
     return () => {
       window.clearTimeout(fadeId);
@@ -3767,7 +3803,7 @@ export default function App() {
 
   const activePortfolio =
     portfolioEntries.find((entry) => entry.id === activePortfolioId) ?? portfolioEntries[0] ?? null;
-  const portfolioItems = activePortfolio?.items ?? [];
+  const portfolioItems = activePortfolio?.items ?? NO_PORTFOLIO_ITEMS;
   const portfolioTimelineItems = activePortfolio?.timelineItems ?? portfolioItems;
   // Deferred counterparts feed only the side-panel analytics below (heatmap/allocation/scorecard/
   // analytics summary) — never the atom's own geometry (that reads the immediate portfolioItems
@@ -4802,6 +4838,10 @@ export default function App() {
 
   const hasPortfolio = portfolioEntries.length > 0;
   const hasPortfolioItems = portfolioItems.length > 0;
+  const atomEligibleCount = useMemo(
+    () => filterPortfolioItemsForAtomScene(portfolioItems).length,
+    [portfolioItems],
+  );
   const showToolDrawer = true;
   const hoveredFileEntry = useMemo(
     () => portfolioEntries.find((entry) => entry.id === hoveredFileEntryId) ?? null,
@@ -5707,6 +5747,11 @@ export default function App() {
         onDeleteHolding={handleRemovePortfolioHolding}
         onMoveHolding={handleMoveHolding}
         onAddNew={openManualToolWithTicker}
+        onOpenScreen={(toolKey) => {
+          noteInteraction();
+          setActiveDrawerTool(toolKey);
+          setToolTrayOpen(true);
+        }}
       />
 
       <div className="floating-ui-layer">
@@ -5764,6 +5809,13 @@ export default function App() {
             accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
             onChange={handlePortfolioFileChange}
           />
+          {atomEligibleCount > MAX_ATOM_NODES ? (
+            <p className="atom-cap-note">
+              {language === 'en'
+                ? `Atom shows the ${MAX_ATOM_NODES} largest of ${atomEligibleCount} holdings`
+                : `${atomEligibleCount}개 종목 중 비중 상위 ${MAX_ATOM_NODES}개를 원자로 표시`}
+            </p>
+          ) : null}
           {portfolioError ? (
             <p className={`upload-error${portfolioErrorClosing ? ' is-fading' : ''}`}>
               {portfolioError}

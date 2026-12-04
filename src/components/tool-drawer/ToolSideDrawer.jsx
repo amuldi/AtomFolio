@@ -1083,13 +1083,9 @@ export function ToolSideDrawer({
           period: 'month',
           topN: 3,
           targetBucketWeights: DEFAULT_REBALANCE_TARGET_WEIGHTS,
-          // This comparison table is built before the user's live baseCurrency/usdKrwRate state
-          // exists in this component's render order, so it uses the same static default rate the
-          // rest of the app falls back to (DEFAULT_DISPLAY_FX_RATES) — still correctly converts a
-          // foreign holding into KRW before summing, just not live-rate-reactive like the main
-          // portfolioAnalyticsSummary memo below.
           baseCurrency: 'KRW',
-          fxRates: DEFAULT_DISPLAY_FX_RATES,
+          // Same live rate as the main summary, or the two screens disagree on the same total.
+          fxRates,
         });
         const entryScorecard = createPortfolioScorecard(entryItems, language, {
           weightPreset: scoreWeightPreset,
@@ -1110,7 +1106,7 @@ export function ToolSideDrawer({
           score: entryScorecard?.overall,
         };
       }),
-    [language, portfolioEntries, scoreWeightPreset],
+    [language, portfolioEntries, scoreWeightPreset, fxRates],
   );
   // Same array identity across renders, so the simulation panel's own memoization holds.
   const twinPositionValues = useMemo(
@@ -2362,7 +2358,10 @@ export function ToolSideDrawer({
 
         <section className="tool-drawer__panel" aria-live="polite">
           {open && resolvedTool ? (
-            <div className="tool-drawer__body">{renderActivePanel()}</div>
+            // Keyed per tool so a new panel starts at the top instead of inheriting the last scroll.
+            <div key={resolvedTool.key} className="tool-drawer__body">
+              {renderActivePanel()}
+            </div>
           ) : (
             <div className="tool-drawer__body">
               <p className="tool-drawer__empty">
