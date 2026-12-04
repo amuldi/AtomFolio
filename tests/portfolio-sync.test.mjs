@@ -125,3 +125,29 @@ test('autosave only sends entries that differ from the last server copy', () => 
   );
   assert.equal(selectChangedEntries([a], synced, 'other-ws').length, 1);
 });
+
+// Display items carry live prices the timeline rows never had (observed after a reload).
+function pricedItemsEntry() {
+  const entry = nasdaqLikeEntry();
+  return { ...entry, items: enrich(entry.items) };
+}
+
+test('a refresh where every quote failed leaves stored live prices alone', () => {
+  const entry = pricedItemsEntry();
+  const seed = selectLatestRowPerHolding(entry.timelineItems, identityKey);
+  const next = applyEnrichedRowsToEntry(entry, seed, [...seed], deps);
+
+  assert.equal(next, entry);
+});
+
+test('a partly failed refresh keeps the previous price of the holdings that failed', () => {
+  const entry = pricedItemsEntry();
+  const seed = selectLatestRowPerHolding(entry.timelineItems, identityKey);
+  const enriched = seed.map((r) => (r.ticker === 'NVDA' ? { ...r, latestPrice: 200 } : r));
+  const next = applyEnrichedRowsToEntry(entry, seed, enriched, deps);
+  const price = (ticker) => next.items.find((item) => identityKey(item) === ticker).latestPrice;
+
+  assert.equal(price('NVDA'), 200);
+  assert.equal(price('AAPL'), 123);
+  assert.equal(next.items.length, entry.items.length);
+});

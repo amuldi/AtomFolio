@@ -2016,7 +2016,7 @@ export async function fetchLiveMarketDataFromProviders({
   throw lastError ?? new Error('quote-fetch-failed');
 }
 
-export async function fetchLiveMarketData({ ticker, name, signal } = {}) {
+async function requestLiveMarketData({ ticker, name, signal } = {}) {
   if (typeof window !== 'undefined') {
     const url = new URL('/api/market/live', window.location.origin);
     const cleanTicker = String(ticker ?? '').trim();
@@ -2029,18 +2029,59 @@ export async function fetchLiveMarketData({ ticker, name, signal } = {}) {
       url.searchParams.set('name', cleanName);
     }
 
+    let rateLimited = false;
     try {
       const response = await fetchWithTimeout(url.toString(), { signal, cache: 'no-store' });
 
       if (response.ok) {
         return await response.json();
       }
+      rateLimited = response.status === 429;
     } catch {
       // Fall through to direct public endpoints when the local API is unavailable.
+    }
+
+    // Our own API is up and asking us to slow down. The direct endpoints are mostly blocked by
+    // CORS from a browser, so trying them only stalls the whole quote round on timeouts.
+    if (rateLimited) {
+      throw new Error('quote-fetch-failed:429');
     }
   }
 
   return fetchLiveMarketDataFromProviders({ ticker, name, signal });
+}
+
+// One import triggers several quote rounds within seconds (local parse, first refresh tick,
+// server ingest result with renamed holdings). Sharing recent and in-flight answers per ticker
+// keeps them from spending the server's per-minute quota on the same symbols.
+const BROWSER_QUOTE_TTL_MS = 30 * 1000;
+const browserQuotes = new Map();
+
+export function fetchLiveMarketData({ ticker, name, signal } = {}) {
+  // Abortable requests are not shared: one caller's abort must not fail another's.
+  if (typeof window === 'undefined' || signal) {
+    return requestLiveMarketData({ ticker, name, signal });
+  }
+
+  const key = String(ticker ?? '').trim().toUpperCase() || `name:${String(name ?? '').trim()}`;
+  const cached = browserQuotes.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.promise;
+  }
+
+  const entry = { expiresAt: Infinity };
+  entry.promise = requestLiveMarketData({ ticker, name }).then(
+    (quote) => {
+      entry.expiresAt = Date.now() + BROWSER_QUOTE_TTL_MS;
+      return quote;
+    },
+    (error) => {
+      browserQuotes.delete(key);
+      throw error;
+    },
+  );
+  browserQuotes.set(key, entry);
+  return entry.promise;
 }
 
 export async function fetchMarketSymbolSuggestions({ query, signal, limit } = {}) {
