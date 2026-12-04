@@ -7219,19 +7219,30 @@ html.guru-stage-dragging .guru-stage .node-hit {
 }
 
 .upload-error {
-  margin: 0;
-  max-width: min(15rem, calc(100vw - 3rem));
+  margin: 0 0 0 3.6rem;
+  max-width: min(15rem, calc(100vw - 6rem));
   color: rgba(var(--frame-ink-a), 0.88);
   font-family: var(--ui-font);
   font-size: 0.72rem;
   line-height: 1.35;
-  text-align: right;
+  text-align: left;
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
     opacity 420ms ease,
     transform 420ms ease,
     filter 420ms ease;
+}
+
+.atom-cap-note {
+  /* Clears the tool rail, which covers the left edge of this corner. */
+  margin: 0 0 0 3.6rem;
+  max-width: min(15rem, calc(100vw - 6rem));
+  color: rgba(var(--frame-ink-a), 0.62);
+  font-family: var(--ui-font);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  text-align: left;
 }
 
 .upload-error.is-fading {

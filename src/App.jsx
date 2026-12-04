@@ -80,9 +80,11 @@ import {
   createAtomState,
   createSceneCameraRig,
   generateAtomLayout,
+  MAX_ATOM_NODES,
   projectPoint,
   trackballVector,
 } from './utils/scene.js';
+import { filterPortfolioItemsForAtomScene } from './utils/portfolioItems.js';
 import { DEFAULT_USD_KRW_RATE, collectExtraQuoteCurrencies, formatCurrencyAmount } from './utils/currency.js';
 import {
   AtomSketch as AtomSketchView,
@@ -1491,6 +1493,9 @@ async function readPortfolioFile(file) {
 
   return bestText;
 }
+
+// Long enough to read a file name plus what is wrong with it.
+const PORTFOLIO_ERROR_VISIBLE_MS = 8000;
 
 async function ingestPortfolioTextViaApi(fileName, text) {
   const response = await fetch('/api/portfolio/ingest', {
@@ -3785,10 +3790,10 @@ export default function App() {
 
     const fadeId = window.setTimeout(() => {
       setPortfolioErrorClosing(true);
-    }, 3000);
+    }, PORTFOLIO_ERROR_VISIBLE_MS);
     const clearId = window.setTimeout(() => {
       clearPortfolioError();
-    }, 3600);
+    }, PORTFOLIO_ERROR_VISIBLE_MS + 600);
 
     return () => {
       window.clearTimeout(fadeId);
@@ -4833,6 +4838,10 @@ export default function App() {
 
   const hasPortfolio = portfolioEntries.length > 0;
   const hasPortfolioItems = portfolioItems.length > 0;
+  const atomEligibleCount = useMemo(
+    () => filterPortfolioItemsForAtomScene(portfolioItems).length,
+    [portfolioItems],
+  );
   const showToolDrawer = true;
   const hoveredFileEntry = useMemo(
     () => portfolioEntries.find((entry) => entry.id === hoveredFileEntryId) ?? null,
@@ -5800,6 +5809,13 @@ export default function App() {
             accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
             onChange={handlePortfolioFileChange}
           />
+          {atomEligibleCount > MAX_ATOM_NODES ? (
+            <p className="atom-cap-note">
+              {language === 'en'
+                ? `Atom shows the ${MAX_ATOM_NODES} largest of ${atomEligibleCount} holdings`
+                : `${atomEligibleCount}개 종목 중 비중 상위 ${MAX_ATOM_NODES}개를 원자로 표시`}
+            </p>
+          ) : null}
           {portfolioError ? (
             <p className={`upload-error${portfolioErrorClosing ? ' is-fading' : ''}`}>
               {portfolioError}
