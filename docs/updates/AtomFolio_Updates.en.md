@@ -12,6 +12,15 @@
 > sessions that actually did the work. Bugs found along the way are tracked separately in
 > [`AtomFolio_Bugs.en.md`](AtomFolio_Bugs.en.md).
 
+## 2026-12-05 — Fixes for lost prices, a server crash and upload errors (PR #6)
+
+- A failed quote refresh no longer wipes stored live prices; only holdings that received a new quote change. Checked in the browser by forcing 11 lookups to fail: 11/11 prices stayed.
+- A malformed URL no longer kills the local server. Invalid JSON answers `400`, oversized bodies `413`, quote timeouts `504`.
+- English sentences in a headerless file are no longer turned into holdings (Korean prose is not filtered yet). Upload messages stay for 8 seconds.
+- The atom draws only the 40 largest holdings by weight. Crowded labels and speed with thousands of rows remain open.
+- News responses are cached at the CDN: about 4 s for the first request after deploying, about 0.06 s after.
+- Tests: 209 of 210 pass, 1 skipped.
+
 ## 2026-11-22 (follow-up) — Why the Famous tab didn't show on the live site: Vercel's 12-function limit
 
 PR #1 was merged into `main` but the live site never showed the Famous tab. The three new endpoints
