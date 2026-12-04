@@ -10,7 +10,7 @@
 [한국어](README.md) · [English](README.en.md)
 
 [![Live](https://img.shields.io/badge/Live-atomfolio.vercel.app-111111?logo=vercel&logoColor=fff)](https://atomfolio.vercel.app)
-![Tests](https://img.shields.io/badge/tests-199%20passing-2F7A55)
+![Tests](https://img.shields.io/badge/tests-209%20passing-2F7A55)
 ![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=111)
 ![Three.js](https://img.shields.io/badge/Three.js-0.168-000000?logo=three.js&logoColor=fff)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=fff)
@@ -391,7 +391,7 @@ AtomFolio는 웹 하나가 아닙니다 — `desktop/` 아래에 별도의 Elect
 | [Electron](https://www.electronjs.org) 32 + electron-builder | MIT | macOS 메뉴바 앱과 원자 위젯, 앱 패키징 (`desktop/`) |
 | [Gaegu](https://fonts.google.com/specimen/Gaegu) | OFL | 원자 라벨의 한글 손글씨 글꼴 |
 | [ESLint](https://eslint.org) · [Prettier](https://prettier.io) · [knip](https://knip.dev) | MIT | 코드 검사, 자동 정리, 쓰지 않는 파일·export 찾기 |
-| Node.js `node:test` | MIT | 테스트 200개 (외부 테스트 프레임워크 없음) |
+| Node.js `node:test` | MIT | 테스트 210개 (외부 테스트 프레임워크 없음) |
 
 로그인(Clerk), 데이터베이스(Neon), 배포·서버 함수(Vercel)는 오픈소스가 아니라 클라우드 서비스입니다. [Plausible](https://plausible.io) 방문 통계는 `VITE_PLAUSIBLE_DOMAIN`을 설정했을 때만 켜집니다.
 
@@ -410,7 +410,7 @@ AtomFolio는 웹 하나가 아닙니다 — `desktop/` 아래에 별도의 Elect
 | **유명인 포트폴리오** | ① 미국 SEC EDGAR: 13F(투자자·기관 분기 보유), N-PORT(펀드 전체 보유), Form 4(기업인 매매), 종목 코드는 OpenFIGI로 변환 ② 금감원 OpenDART: 한국 상장사 최대주주·5% 대량보유·임원 매매, 국민연금 국내 5% 이상 보유 ③ ApeWisdom: 레딧 24시간 언급 순위 ④ Wikimedia Commons: 자유 라이선스 인물 사진(없으면 기관 로고) | `server/secFilings.mjs`, `server/dartFilings.mjs`, `/api/gurus/*`, `scripts/fetch-guru-*.mjs` |
 | **내 포트폴리오** | 사용자가 올린 CSV·직접 입력. 브라우저 `localStorage`에 먼저 저장하고 서버(Neon Postgres, 로컬은 JSON 파일)에 동기화 | `server/portfolioStore.mjs` |
 
-- 시세 응답은 서버에서 10초 동안 캐시하고, 모든 출처가 실패하면 마지막으로 성공한 값을 `stale: true` 표시와 함께 돌려줍니다.
+- 시세 응답은 서버에서 캐시하고(응답 캐시 10초, 그 안쪽의 공급자 조회 캐시 60초라 같은 값이 최대 약 1분 유지됩니다), 모든 출처가 실패하면 마지막으로 성공한 값을 `stale: true` 표시와 함께 돌려줍니다.
 - 한 출처가 연속 3번 실패하면 30초 동안 그 출처를 건너뜁니다(서킷 브레이커).
 - 공개 엔드포인트는 제공자 정책에 따라 언제든 막히거나 바뀔 수 있습니다.
 
@@ -601,7 +601,7 @@ flowchart LR
 - `server/postgresPortfolioStore.mjs`: Neon/Postgres 저장소 어댑터.
 - `server/workspaceAccess.mjs`: Clerk 세션 토큰 검증과 workspace 접근 검사.
 - `server/rateLimit.mjs`: IP 기준 슬라이딩 윈도우 레이트 리밋.
-- `server/marketDataCache.mjs`: 시세 응답 서버 캐시(TTL 10초)와 stale 폴백.
+- `server/marketDataCache.mjs`: 시세 응답 서버 캐시(TTL 10초, 공급자 조회 캐시는 `src/lib/liveMarketData.js`의 60초)와 stale 폴백.
 - `db/schema.sql`: user, workspace, member, portfolio, import history, AI analysis, snapshot 테이블.
 
 ### 데스크톱 앱 (메뉴바)
@@ -629,7 +629,7 @@ flowchart LR
 | `/api/market/live` · `search` · `news` · `financials` | 각 30 |
 | `/api/securities/enrich`, `/api/portfolio/ingest` | 10 |
 
-시세(`/api/market/live`)는 서버 측 캐시(TTL 10초)를 거치며, 외부 제공자(KIS/Naver/Mirae/Yahoo/Stooq)가
+시세(`/api/market/live`)는 서버 측 캐시(응답 10초 + 공급자 조회 60초)를 거치며, 외부 제공자(KIS/Naver/Mirae/Yahoo/Stooq)가
 모두 실패하면 마지막 성공 응답을 `stale: true` 플래그와 함께 반환한다. 제공자별 실패는
 `recordOperationalEvent`로 기록되어 `/api/health?details=events`의 `operationalEvents.countsByCode`에
 `provider-fail:<naver|mirae|yahoo|stooq|kis>` 형태로 집계된다 — 어떤 제공자가 실제로 자주
