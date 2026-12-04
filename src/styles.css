@@ -5395,6 +5395,15 @@ body::after {
   white-space: nowrap;
 }
 
+.tool-drawer__analytics-readout > span:last-child {
+  grid-column: 1 / -1;
+}
+
+.tool-drawer__analytics-readout > span:last-child strong {
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .tool-drawer__analytics-metric.is-positive strong {
   color: var(--profit-color-strong);
 }
@@ -5405,7 +5414,7 @@ body::after {
 
 .tool-drawer__analytics-readout {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.42rem;
   min-width: 0;
 }
@@ -7822,7 +7831,7 @@ html.guru-stage-dragging .guru-stage .node-hit {
 .label-layer,
 .label-note {
   pointer-events: none;
-  /* Labels fade out when they would overlap a nearer one (computeOccludedLabelIds); ease the
+  /* Labels fade out when they would overlap a nearer one (computeLabelPlacements); ease the
      swap so a spinning atom doesn't flicker names on and off. */
   transition: opacity 220ms ease;
 }
@@ -7835,6 +7844,10 @@ html.guru-stage-dragging .guru-stage .node-hit {
 
 .label-main,
 .label-detail {
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3px;
+  stroke-linejoin: round;
   fill: rgba(var(--atom-ink), calc(0.9 * var(--atom-ink-alpha-boost)));
   font-family:
     'Bradley Hand',
@@ -7851,7 +7864,7 @@ html.guru-stage-dragging .guru-stage .node-hit {
 }
 
 .label-detail {
-  fill: rgba(var(--atom-ink), calc(0.72 * var(--atom-ink-alpha-boost)));
+  fill: rgba(var(--atom-ink), calc(0.88 * var(--atom-ink-alpha-boost)));
   font-size: 10.5px;
 }
 
@@ -7875,7 +7888,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
   width: min(
     90vw,
     1300px,
-    max(18rem, calc(100vw - var(--tool-drawer-current-width) - 3.2rem)),
+    /* Side margin is wide enough for names that overhang the square, so the drawer doesn't clip them. */
+    max(18rem, calc(100vw - var(--tool-drawer-current-width) - 9rem)),
     calc(100vh - 2 * clamp(0.25rem, 1vw, 0.75rem) - 0.25rem)
   );
   aspect-ratio: 1;
@@ -7973,7 +7987,6 @@ html.guru-stage-dragging .guru-stage .node-hit {
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  will-change: transform, filter;
   backface-visibility: hidden;
   transform:
     translate3d(var(--space-pan-stage-x), var(--space-pan-stage-y), calc(var(--camera-focus) * 44px))
@@ -7984,12 +7997,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
      flag, the WebGL preview), so it's the atom's ambient presence too, not a separate effect;
      rgba(var(--atom-ink), alpha) keeps it consistent with those instead of staying a fixed warm
      glow regardless of theme. */
-  filter:
-    brightness(calc(1.02 + var(--camera-focus) * 0.12))
-    drop-shadow(
-      0 0 calc(18px + var(--camera-focus) * 18px)
-      rgba(var(--atom-ink), calc(0.08 + var(--camera-focus) * 0.12))
-    );
+  /* No drop-shadow here: blurring the whole stage subtree hazed every stroke edge. */
+  filter: brightness(calc(1.02 + var(--camera-focus) * 0.12));
 }
 
 /* Dissolve/materialize (src/utils/useAtomTransition.js, shared with the desktop widget) — whole-

@@ -49,6 +49,30 @@ function rankResult(row, key) {
 
 const MAX_RESULTS = 30;
 
+// Screens reachable by name, so typing "뉴스" opens the news panel instead of only offering to
+// add a holding called "뉴스".
+const SCREENS = [
+  { key: 'accounts', ko: '계좌', en: 'Portfolios', keywords: ['포트폴리오 목록', '파일', '업로드'] },
+  { key: 'overview', ko: '요약', en: 'Summary', keywords: ['분석', '점수', 'overview'] },
+  { key: 'compare', ko: '비교', en: 'Compare', keywords: [] },
+  { key: 'gurus', ko: '유명인', en: 'Famous portfolios', keywords: ['투자자'] },
+  { key: 'twin', ko: '모의 투자', en: 'Simulation', keywords: ['시뮬레이션'] },
+  { key: 'news', ko: '뉴스', en: 'News', keywords: ['market news'] },
+  { key: 'settings', ko: '설정', en: 'Settings', keywords: ['언어', '통화'] },
+];
+
+export function matchScreens(query, portfolioCount) {
+  const key = normalizeSearchKey(query);
+  if (!key) {
+    return [];
+  }
+  return SCREENS.filter(
+    (screen) =>
+      (screen.key !== 'compare' || portfolioCount >= 2) &&
+      [screen.ko, screen.en, ...screen.keywords].some((word) => normalizeSearchKey(word).startsWith(key)),
+  );
+}
+
 export function CommandPalette({
   open,
   onClose,
@@ -58,6 +82,7 @@ export function CommandPalette({
   onDeleteHolding,
   onMoveHolding,
   onAddNew,
+  onOpenScreen,
 }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -118,7 +143,9 @@ export function CommandPalette({
   // separate keyboard path the user has to discover.
   const trimmedQuery = query.trim();
   const showAddRow = trimmedQuery.length > 0;
-  const rowCount = results.length + (showAddRow ? 1 : 0);
+  const screens = matchScreens(trimmedQuery, (portfolioEntries ?? []).length);
+  const addRowIndex = results.length + screens.length;
+  const rowCount = addRowIndex + (showAddRow ? 1 : 0);
 
   useEffect(() => {
     setActiveIndex((current) => Math.min(current, Math.max(rowCount - 1, 0)));
@@ -140,6 +167,11 @@ export function CommandPalette({
     if (index < results.length) {
       const row = results[index];
       onGoToHolding?.({ entryId: row.entryId, item: row.item, itemIndex: row.itemIndex });
+      onClose?.();
+      return;
+    }
+    if (index < addRowIndex) {
+      onOpenScreen?.(screens[index - results.length].key);
       onClose?.();
       return;
     }
@@ -207,7 +239,7 @@ export function CommandPalette({
             }}
             onKeyDown={handleKeyDown}
             placeholder={
-              language === 'en' ? 'Search or add a holding…' : '종목 검색 또는 추가…'
+              language === 'en' ? 'Search holdings or screens, or add…' : '종목·화면 검색 또는 추가…'
             }
             aria-autocomplete="list"
             aria-controls="command-palette-list"
@@ -223,7 +255,7 @@ export function CommandPalette({
           role="listbox"
           ref={listRef}
         >
-          {results.length === 0 && !showAddRow ? (
+          {rowCount === 0 ? (
             <div className="command-palette__empty">
               {language === 'en' ? 'No holdings yet' : '아직 등록된 종목이 없습니다'}
             </div>
@@ -329,21 +361,42 @@ export function CommandPalette({
             </div>
           ))}
 
+          {screens.map((screen, offset) => {
+            const index = results.length + offset;
+            return (
+              <div
+                key={screen.key}
+                id={`command-palette-row-${index}`}
+                data-row-index={index}
+                role="option"
+                aria-selected={index === activeIndex}
+                className={`command-palette__row${index === activeIndex ? ' is-active' : ''}`}
+                onMouseEnter={() => setActiveIndex(index)}
+              >
+                <button type="button" className="command-palette__row-main" onClick={() => activateRow(index)}>
+                  <span className="command-palette__row-name">
+                    {language === 'en' ? `Open ${screen.en}` : `${screen.ko} 화면 열기`}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+
           {showAddRow ? (
             <div
-              id={`command-palette-row-${results.length}`}
-              data-row-index={results.length}
+              id={`command-palette-row-${addRowIndex}`}
+              data-row-index={addRowIndex}
               role="option"
-              aria-selected={results.length === activeIndex}
+              aria-selected={addRowIndex === activeIndex}
               className={`command-palette__row command-palette__row--add${
-                results.length === activeIndex ? ' is-active' : ''
+                addRowIndex === activeIndex ? ' is-active' : ''
               }`}
-              onMouseEnter={() => setActiveIndex(results.length)}
+              onMouseEnter={() => setActiveIndex(addRowIndex)}
             >
               <button
                 type="button"
                 className="command-palette__row-main"
-                onClick={() => activateRow(results.length)}
+                onClick={() => activateRow(addRowIndex)}
               >
                 <span className="command-palette__row-name">
                   {language === 'en' ? `Add "${trimmedQuery}"` : `“${trimmedQuery}” 추가`}

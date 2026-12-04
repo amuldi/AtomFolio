@@ -326,8 +326,9 @@ export function generateAtomLayout(items, options = {}) {
   // Live return per holding (computed from price, not the entry-time `detail` text) so every
   // electron can be tinted, including holdings whose stored detail is empty.
   const returnOf = (index) => {
-    const value =
-      typeof options.returnFor === 'function' ? Number(options.returnFor(visibleItems[index])) : NaN;
+    const raw = typeof options.returnFor === 'function' ? options.returnFor(visibleItems[index]) : null;
+    // Number(null) is 0, which would label an unknown return as "0.00%".
+    const value = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     return Number.isFinite(value) ? value : null;
   };
   const issueOf = (index) =>
