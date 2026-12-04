@@ -70,16 +70,17 @@ function getWorkspaceContextFromUrl(request, requestUrl, requiredRole) {
 }
 
 async function serveStaticAsset(requestPath, response) {
-  if (!shouldServeStatic || !existsSync(distRoot)) {
-    sendJson(response, 404, { error: 'Not found.' });
-    return;
-  }
-
   const decodedPath = safeDecodePath(requestPath.split('?')[0]);
   if (decodedPath == null || decodedPath.includes('\0')) {
     sendJson(response, 400, { error: 'Malformed request path.' });
     return;
   }
+
+  if (!shouldServeStatic || !existsSync(distRoot)) {
+    sendJson(response, 404, { error: 'Not found.' });
+    return;
+  }
+
   const sanitizedPath = path.normalize(decodedPath).replace(/^(\.\.[/\\])+/, '');
   let assetPath = path.join(distRoot, sanitizedPath === '/' ? 'index.html' : sanitizedPath);
 
