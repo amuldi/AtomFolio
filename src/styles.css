@@ -11283,3 +11283,56 @@ html.guru-stage-dragging .guru-stage .node-hit {
   text-overflow: clip;
   word-break: keep-all;
 }
+
+/* Phones: a narrower rail, the stage starts beside it instead of underneath it, and the open
+   panel is solid so the atom's names don't show through its cards. */
+@media (max-width: 560px) {
+  .app-shell {
+    padding-left: 3.25rem;
+    padding-right: 0.25rem;
+  }
+
+  .tool-drawer {
+    --tool-drawer-rail-width: 3.1rem;
+  }
+
+  .tool-drawer__rail {
+    padding-left: 0.1rem;
+    padding-right: 0.1rem;
+  }
+
+  .tool-drawer__button {
+    width: 2.8rem;
+    height: 2.8rem;
+  }
+
+  .tool-drawer__button .tool-drawer__button-icon,
+  .tool-drawer__button .group-dock__burst-icon,
+  .tool-drawer__button .score-dock__icon,
+  .tool-drawer__button .heatmap-dock__icon,
+  .tool-drawer__button .account-dock__icon,
+  .tool-drawer__button .manual-dock__icon,
+  .tool-drawer__button .news-dock__icon,
+  .tool-drawer__button .twin-dock__icon,
+  .tool-drawer__button .lookup-dock__icon,
+  .tool-drawer__button .settings-gear__icon {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+
+  .tool-drawer.is-open .tool-drawer__panel,
+  .tool-drawer.is-open .tool-drawer__rail {
+    background: rgb(var(--frame-void));
+    opacity: 1;
+  }
+
+  /* The panel covers all but a sliver of the screen; names cut off in that sliver only distract. */
+  .app-shell.is-tool-drawer-open .stage-frame {
+    visibility: hidden;
+  }
+
+  /* .stage-breath is 92% here (not 78%), so the usual boost drew the atom wider than the screen. */
+  .atom-materialize-wrapper {
+    --atom-size-boost: 1.087;
+  }
+}

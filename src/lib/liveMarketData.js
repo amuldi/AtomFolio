@@ -1874,7 +1874,12 @@ export async function fetchLiveMarketDataFromProviders({
   signal,
   onProviderError,
 } = {}) {
+  // Whether any failure said a provider is down. If none did, the symbol is simply unknown.
+  let providerUnhealthy = false;
   const reportProviderError = (provider, symbol, error) => {
+    if (isProviderHealthFailure(error) && !/not-configured/.test(String(error?.message))) {
+      providerUnhealthy = true;
+    }
     // Only count failures that say the provider itself is unhealthy. A ticker it simply doesn't
     // know (404, empty quote, "No data found") used to count too, so a portfolio with a few
     // unresolvable tickers tripped every breaker and blocked quotes for *all* symbols, AAPL
@@ -1919,7 +1924,7 @@ export async function fetchLiveMarketDataFromProviders({
   }
 
   if (!candidates.length) {
-    throw new Error('symbol-required');
+    throw new Error(String(ticker ?? '').trim() || canSearchByName ? 'symbol-not-found' : 'symbol-required');
   }
 
   let lastError = null;
@@ -1952,6 +1957,7 @@ export async function fetchLiveMarketDataFromProviders({
 
       if (!attempts.length) {
         lastError = new Error('naver-mirae-circuit-open');
+        providerUnhealthy = true;
       } else {
         try {
           const payload = await raceQuoteAttempts(attempts, (provider, error) =>
@@ -1972,6 +1978,7 @@ export async function fetchLiveMarketDataFromProviders({
     for (const windowConfig of MARKET_WINDOWS) {
       if (isProviderCircuitOpen('yahoo')) {
         lastError = new Error('yahoo-circuit-open');
+        providerUnhealthy = true;
         break;
       }
 
@@ -1995,6 +2002,7 @@ export async function fetchLiveMarketDataFromProviders({
   for (const symbol of unique([...candidates.map((candidate) => candidate.symbol), ticker])) {
     if (isProviderCircuitOpen('stooq')) {
       lastError = new Error('stooq-circuit-open');
+      providerUnhealthy = true;
       break;
     }
 
@@ -2011,6 +2019,10 @@ export async function fetchLiveMarketDataFromProviders({
       lastError = error;
       reportProviderError('stooq', symbol, error);
     }
+  }
+
+  if (!providerUnhealthy && !signal?.aborted) {
+    throw new Error('symbol-not-found', { cause: lastError });
   }
 
   throw lastError ?? new Error('quote-fetch-failed');
@@ -2030,6 +2042,7 @@ async function requestLiveMarketData({ ticker, name, signal } = {}) {
     }
 
     let rateLimited = false;
+    let unknownSymbol = false;
     try {
       const response = await fetchWithTimeout(url.toString(), { signal, cache: 'no-store' });
 
@@ -2037,12 +2050,18 @@ async function requestLiveMarketData({ ticker, name, signal } = {}) {
         return await response.json();
       }
       rateLimited = response.status === 429;
+      unknownSymbol =
+        response.status === 404 &&
+        (await response.json().catch(() => null))?.error === 'symbol-not-found';
     } catch {
       // Fall through to direct public endpoints when the local API is unavailable.
     }
 
     // Our own API is up and asking us to slow down. The direct endpoints are mostly blocked by
     // CORS from a browser, so trying them only stalls the whole quote round on timeouts.
+    if (unknownSymbol) {
+      throw new Error('symbol-not-found');
+    }
     if (rateLimited) {
       throw new Error('quote-fetch-failed:429');
     }

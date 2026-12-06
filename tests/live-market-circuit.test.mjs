@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  fetchLiveMarketDataFromProviders,
   isProviderHealthFailure,
   resetLiveMarketDataProviderHealth,
 } from '../src/lib/liveMarketData.js';
@@ -37,4 +38,23 @@ test('rate limits, server errors, timeouts and network failures do count', () =>
   const aborted = new Error('The operation was aborted');
   aborted.name = 'AbortError';
   assert.equal(isProviderHealthFailure(aborted), true);
+});
+
+test('a ticker no provider knows is reported as not found, an outage is not', async (t) => {
+  const quoteFor = async (status) => {
+    resetLiveMarketDataProviderHealth();
+    const mocked = t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status, json: async () => ({}), text: async () => '' }));
+    try {
+      await fetchLiveMarketDataFromProviders({ ticker: `QZ${status}` });
+    } catch (error) {
+      return error.message;
+    } finally {
+      mocked.mock.restore();
+    }
+    return '';
+  };
+
+  assert.equal(await quoteFor(404), 'symbol-not-found');
+  assert.notEqual(await quoteFor(503), 'symbol-not-found');
+  resetLiveMarketDataProviderHealth();
 });

@@ -5,19 +5,7 @@ import {
 
 const SECURITY_ENRICHMENT_CACHE = new Map();
 const SECURITY_ENRICHMENT_TTL_MS = 1000 * 60 * 60 * 12;
-const STABLE_ENRICHMENT_FIELD_LABELS = new Set([
-  '종목 티커',
-  '종목코드',
-  '종목명',
-  '종목 설명',
-  '상장 시장',
-  '증권 유형',
-  '투자 지역',
-  '분야',
-  '투자 스타일',
-  '위험 등급',
-  '자산 구분',
-]);
+const SECURITY_ENRICHMENT_CACHE_LIMIT = 2000;
 
 function cloneSerializable(value) {
   return JSON.parse(JSON.stringify(value));
@@ -124,67 +112,14 @@ function writeCachedItem(key, item) {
     return;
   }
 
+  if (SECURITY_ENRICHMENT_CACHE.size >= SECURITY_ENRICHMENT_CACHE_LIMIT) {
+    SECURITY_ENRICHMENT_CACHE.delete(SECURITY_ENRICHMENT_CACHE.keys().next().value);
+  }
+
   SECURITY_ENRICHMENT_CACHE.set(key, {
     item: cloneSerializable(item),
     expiresAt: Date.now() + SECURITY_ENRICHMENT_TTL_MS,
   });
-}
-
-function mergeStableFields(baseFields, overlayFields) {
-  const merged = Array.isArray(baseFields)
-    ? baseFields.map((field) => normalizeRequestField(field)).filter(Boolean)
-    : [];
-  const indexByLabel = new Map(merged.map((field, index) => [field.label, index]));
-
-  (overlayFields ?? []).forEach((rawField) => {
-    const field = normalizeRequestField(rawField);
-    if (!field || !STABLE_ENRICHMENT_FIELD_LABELS.has(field.label)) {
-      return;
-    }
-
-    const existingIndex = indexByLabel.get(field.label);
-    if (existingIndex === undefined) {
-      indexByLabel.set(field.label, merged.length);
-      merged.push(field);
-      return;
-    }
-
-    merged[existingIndex] = field;
-  });
-
-  return merged;
-}
-
-function applyCachedEnrichment(baseItem, overlayItem) {
-  if (!baseItem) {
-    return cloneSerializable(overlayItem);
-  }
-
-  if (!overlayItem) {
-    return cloneSerializable(baseItem);
-  }
-
-  return {
-    ...cloneSerializable(baseItem),
-    label: String(overlayItem.label ?? '').trim() || String(baseItem.label ?? '').trim(),
-    ticker: String(overlayItem.ticker ?? '').trim() || String(baseItem.ticker ?? '').trim(),
-    code: String(overlayItem.code ?? '').trim() || String(baseItem.code ?? '').trim(),
-    name: String(overlayItem.name ?? '').trim() || String(baseItem.name ?? '').trim(),
-    companyName:
-      String(overlayItem.companyName ?? '').trim() || String(baseItem.companyName ?? '').trim(),
-    region: String(overlayItem.region ?? '').trim() || String(baseItem.region ?? '').trim(),
-    sector: String(overlayItem.sector ?? '').trim() || String(baseItem.sector ?? '').trim(),
-    style: String(overlayItem.style ?? '').trim() || String(baseItem.style ?? '').trim(),
-    risk: String(overlayItem.risk ?? '').trim() || String(baseItem.risk ?? '').trim(),
-    assetClass:
-      String(overlayItem.assetClass ?? '').trim() || String(baseItem.assetClass ?? '').trim(),
-    metadataSource: overlayItem.metadataSource ?? baseItem.metadataSource,
-    metadataSourceByField: {
-      ...(baseItem.metadataSourceByField ?? {}),
-      ...(overlayItem.metadataSourceByField ?? {}),
-    },
-    fields: mergeStableFields(baseItem.fields, overlayItem.fields),
-  };
 }
 
 function countLiveProfileItems(items) {
@@ -237,16 +172,18 @@ export async function enrichSecurityItems(items, options = {}) {
       return;
     }
 
-    const key = buildKnowledgeLookupKey(item);
-    if (!key) {
+    if (!buildKnowledgeLookupKey(item)) {
       results[index] = cloneSerializable(item);
       return;
     }
 
+    // Keyed by the whole row: one request's names, dates or classifications must never be handed
+    // to another that merely holds the same security.
+    const key = JSON.stringify(item);
     const cachedItem = !force ? readCachedItem(key) : null;
 
     if (cachedItem) {
-      results[index] = applyCachedEnrichment(item, cachedItem);
+      results[index] = cachedItem;
       cacheHits += 1;
       return;
     }
@@ -262,7 +199,7 @@ export async function enrichSecurityItems(items, options = {}) {
 
     pendingEntries.forEach((entry, index) => {
       const enrichedItem = enrichedPendingItems[index] ?? entry.item;
-      results[entry.index] = applyCachedEnrichment(entry.item, enrichedItem);
+      results[entry.index] = enrichedItem;
       writeCachedItem(entry.key, enrichedItem);
     });
   }

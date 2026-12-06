@@ -59,6 +59,7 @@ import {
   resolveMarketDisplayName,
   summarizePortfolioEntryAccounts,
 } from '../../lib/toolDrawerShared.js';
+import { findEditedRowIndex } from '../../lib/holdingUpdates.js';
 
 const TOOL_DRAWER_MAX_WIDTH = 760;
 
@@ -356,6 +357,7 @@ export function ToolSideDrawer({
   const [manualMarketData, setManualMarketData] = useState(null);
   // queryKey (`ticker|name`) the current 매수가 was auto-filled for, or null when the user typed it
   // (or it came from an existing holding being edited).
+  const manualEditBuyPriceRef = useRef(null);
   const manualBuyPriceAutoKeyRef = useRef(null);
   const [manualMarketStatus, setManualMarketStatus] = useState('idle');
   const [manualMarketError, setManualMarketError] = useState('');
@@ -654,7 +656,7 @@ export function ToolSideDrawer({
           setManualBuyPrice(autoBuyPrice);
         }
         const nextReturnRate = calculateReturnRateFromBuyPrice(nextBuyPrice, nextData.latestPrice);
-        if (nextReturnRate) {
+        if (nextReturnRate && manualEditBuyPriceRef.current !== nextBuyPrice) {
           setManualReturnRate(nextReturnRate);
         }
         if (nextData.assetClass && !manualAssetClassTouchedRef.current) {
@@ -701,7 +703,7 @@ export function ToolSideDrawer({
       fxRates,
     );
 
-    if (!nextReturnRate) {
+    if (!nextReturnRate || manualEditBuyPriceRef.current === manualBuyPrice.trim()) {
       return;
     }
 
@@ -834,6 +836,7 @@ export function ToolSideDrawer({
   ]);
   const clearManualStockFields = useCallback(() => {
     manualBuyPriceAutoKeyRef.current = null;
+    manualEditBuyPriceRef.current = null;
     setManualStockName('');
     setManualTicker('');
     setManualBuyPrice('');
@@ -903,6 +906,7 @@ export function ToolSideDrawer({
         entryId: editingHolding.entryId,
         itemId: editingHolding.itemId,
         itemIndex: editingHolding.itemIndex,
+        itemIndexes: editingHolding.itemIndexes,
         accountName: manualAccountName.trim() || resolveHoldingAccount(editingHolding.item),
         row: draft,
       });
@@ -985,6 +989,7 @@ export function ToolSideDrawer({
         entryId: entry.id,
         itemId: item.id ?? '',
         itemIndex,
+        itemIndexes: item.groupedSourceItemIndexes,
         item,
       });
       setManualRows([]);
@@ -1003,9 +1008,22 @@ export function ToolSideDrawer({
       manualBuyPriceAutoKeyRef.current = null;
       setManualBuyPrice(resolveHoldingMetric(item, ['매수가', 'buyPrice', 'purchasePrice']));
       setManualShares(resolveHoldingMetric(item, ['보유수량', 'shares', 'quantity']));
+      // While editing, a live quote doesn't rewrite the return field (only a changed 매수가 does).
+      manualEditBuyPriceRef.current = resolveHoldingMetric(item, ['매수가', 'buyPrice', 'purchasePrice']);
+      // The return recorded on the row being edited comes first: `detail` follows the live quote,
+      // and saving that back would write today's figure into the holding's history.
+      const historyRows = (entry.timelineItems?.length ? entry.timelineItems : entry.items) ?? [];
+      const editedRow =
+        historyRows[
+          findEditedRowIndex(historyRows, {
+            itemId: item.id,
+            itemIndex,
+            itemIndexes: item.groupedSourceItemIndexes,
+          })
+        ] ?? item;
       setManualReturnRate(
-        String(item?.detail ?? item?.return ?? '').trim() ||
-          resolveHoldingMetric(item, ['수익률', 'return']),
+        resolveHoldingMetric(editedRow, ['수익률', 'return']) ||
+          String(item?.detail ?? item?.return ?? '').trim(),
       );
       setManualAssetClass(String(item?.assetClass ?? '').trim() || '주식');
       // Editing an existing holding shouldn't have its already-saved 자산군 silently swapped out
@@ -1036,8 +1054,8 @@ export function ToolSideDrawer({
       ? activeAccountEntry.timelineItems
       : activeAccountEntry?.items) ?? [];
   const activeAccountItems = useMemo(
-    () => buildGroupedHoldingItems(activeAccountSourceItems),
-    [activeAccountSourceItems],
+    () => buildGroupedHoldingItems(activeAccountSourceItems, activeAccountEntry?.items),
+    [activeAccountSourceItems, activeAccountEntry?.items],
   );
   const activeSelectedHolding =
     activeAccountEntry && selectedHolding?.entryId === activeAccountEntry.id

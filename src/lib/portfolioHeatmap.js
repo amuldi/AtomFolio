@@ -334,7 +334,7 @@ function readValueFromEntry(entry) {
   return Number.isFinite(value) ? { value, mode: 'percent' } : null;
 }
 
-function extractTimelineEntries(items) {
+function extractTimelineEntries(items, weightOf = () => 1) {
   const directEntries = [];
 
   items.forEach((item) => {
@@ -358,6 +358,7 @@ function extractTimelineEntries(items) {
         date,
         value: valueResult.value,
         mode: valueResult.mode,
+        weight: Number(weightOf(item)),
       });
     }
   });
@@ -394,6 +395,7 @@ function extractTimelineEntries(items) {
         date,
         value,
         mode: 'percent',
+        weight: Number(weightOf(item)),
       };
     })
     .filter(Boolean);
@@ -422,7 +424,7 @@ function buildMonthLabels(gridStart, weeks) {
 export function createPortfolioHeatmap(items, options = {}) {
   const weeks = options.weeks ?? 18;
   const today = startOfDay(options.today ?? new Date());
-  const entries = extractTimelineEntries(items);
+  const entries = extractTimelineEntries(items, options.weightOf);
   const aggregate = new Map();
   const counts = new Map();
 
@@ -432,11 +434,31 @@ export function createPortfolioHeatmap(items, options = {}) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   });
   // Amounts add up across holdings, percentages do not: ten holdings at +5% are a +5% day, not
-  // +50%. In percent mode each day shows the average of that day's holdings.
+  // +50%. In percent mode each day shows that day's portfolio return — weighted by what each
+  // holding cost (`options.weightOf`), so it matches the monthly figures. A day where any holding
+  // has no known cost falls back to a plain average.
   const percentEntries = entries.filter((entry) => entry.mode === 'percent').length;
   const averagePercentages = percentEntries >= entries.length - percentEntries;
   if (averagePercentages) {
-    aggregate.forEach((value, key) => aggregate.set(key, value / (counts.get(key) || 1)));
+    const weighted = new Map();
+    entries.forEach((entry) => {
+      const key = dateKey(entry.date);
+      const day = weighted.get(key) ?? { total: 0, weight: 0, complete: true };
+      if (entry.weight > 0) {
+        day.total += entry.value * entry.weight;
+        day.weight += entry.weight;
+      } else {
+        day.complete = false;
+      }
+      weighted.set(key, day);
+    });
+    aggregate.forEach((value, key) => {
+      const day = weighted.get(key);
+      aggregate.set(
+        key,
+        day.complete ? day.total / day.weight : value / (counts.get(key) || 1),
+      );
+    });
   }
 
   const latestDate = entries.length
