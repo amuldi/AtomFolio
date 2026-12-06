@@ -294,3 +294,34 @@ test('a lookup that found a company is left alone', () => {
 
   assert.equal(repairMismatchedProfileRow(good), good);
 });
+
+test('moving a holding takes every dated row with it and keeps the other holdings', async () => {
+  const { moveHoldingRows } = await import('../src/lib/holdingUpdates.js');
+  const source = [
+    { ticker: 'AAPL', label: 'Apple', recordedAt: '2026-10-31', accountName: 'A', fields: [{ label: '계좌명', value: 'A' }] },
+    { ticker: 'AAPL', label: 'Apple', recordedAt: '2026-11-30', accountName: 'A', fields: [{ label: '계좌명', value: 'A' }] },
+    { ticker: 'MSFT', label: 'Microsoft', recordedAt: '2026-11-30', accountName: 'A' },
+  ];
+  const target = [{ ticker: 'TSLA', label: 'Tesla', recordedAt: '2026-11-30', accountName: 'B' }];
+
+  const result = moveHoldingRows(source, target, { itemIndexes: [0, 1] }, 'B');
+
+  assert.equal(result.movedCount, 2);
+  assert.deepEqual(result.sourceRows.map((row) => row.ticker), ['MSFT']);
+  assert.deepEqual(result.targetRows.map((row) => row.ticker), ['TSLA', 'AAPL', 'AAPL']);
+  assert.deepEqual(result.targetRows.slice(1).map((row) => row.recordedAt), ['2026-10-31', '2026-11-30']);
+  assert.ok(result.targetRows.slice(1).every((row) => row.accountName === 'B' && row.fields[0].value === 'B'));
+});
+
+test('moving does not duplicate a holding already recorded on the same date in the target', async () => {
+  const { moveHoldingRows } = await import('../src/lib/holdingUpdates.js');
+  const source = [{ id: 'x1', ticker: 'AAPL', recordedAt: '2026-11-30' }, { id: 'x2', ticker: 'AAPL', recordedAt: '2026-12-01' }];
+  const target = [{ id: 'x2', ticker: 'AAPL', recordedAt: '2026-11-30' }];
+
+  const result = moveHoldingRows(source, target, { itemIds: ['x1', 'x2'] }, '');
+
+  assert.equal(result.sourceRows.length, 0);
+  assert.equal(result.targetRows.length, 2);
+  assert.equal(result.targetRows[1].recordedAt, '2026-12-01');
+  assert.equal(result.targetRows[1].id, undefined);
+});

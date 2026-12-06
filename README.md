@@ -10,7 +10,7 @@
 [한국어](README.md) · [English](README.en.md)
 
 [![Live](https://img.shields.io/badge/Live-atomfolio.vercel.app-111111?logo=vercel&logoColor=fff)](https://atomfolio.vercel.app)
-![Tests](https://img.shields.io/badge/tests-236%20passing-2F7A55)
+![Tests](https://img.shields.io/badge/tests-238%20passing-2F7A55)
 ![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=111)
 ![Three.js](https://img.shields.io/badge/Three.js-0.168-000000?logo=three.js&logoColor=fff)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=fff)
@@ -1059,7 +1059,7 @@ Vercel 설정은 [vercel.json](vercel.json)에 있습니다.
 
 최근 확인한 항목입니다.
 
-- `npm test` (`node --test`, 237개 중 236개 통과·1개는 DB 설정이 없으면 건너뜀 — 파서, 점수, 이번 달 변화, 입력 오류 감지, 시세 병합, 인증 격리, 서버 요청 오류, 업로드 거부 등)
+- `npm test` (`node --test`, 239개 중 238개 통과·1개는 DB 설정이 없으면 건너뜀 — 파서, 점수, 이번 달 변화, 입력 오류 감지, 시세 병합, 인증 격리, 서버 요청 오류, 업로드 거부 등)
 - `npm run lint`, `npm run build`
 - 배포 주소 `https://atomfolio.vercel.app`에서 점수 성향·이번 달 변화·전자 빛 표시 실제 동작 확인
 - `samples/demo/` 예시 CSV 8개 업로드 시 경고 없이 표시 확인

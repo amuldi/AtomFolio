@@ -10,7 +10,7 @@ and investment simulation into a single picture: holdings radiating out from the
 [한국어](README.md) · [English](README.en.md)
 
 [![Live](https://img.shields.io/badge/Live-atomfolio.vercel.app-111111?logo=vercel&logoColor=fff)](https://atomfolio.vercel.app)
-![Tests](https://img.shields.io/badge/tests-236%20passing-2F7A55)
+![Tests](https://img.shields.io/badge/tests-238%20passing-2F7A55)
 ![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=111)
 ![Three.js](https://img.shields.io/badge/Three.js-0.168-000000?logo=three.js&logoColor=fff)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=fff)
@@ -376,7 +376,7 @@ When none of these can determine the value, the card says to fix it in the Manag
 | [Electron](https://www.electronjs.org) 32 + electron-builder | MIT | The macOS menu bar app, the atom widget, and packaging (`desktop/`) |
 | [Gaegu](https://fonts.google.com/specimen/Gaegu) | OFL | Handwritten Hangul font for atom labels |
 | [ESLint](https://eslint.org) · [Prettier](https://prettier.io) · [knip](https://knip.dev) | MIT | Linting, formatting, and finding unused files/exports |
-| Node.js `node:test` | MIT | 237 tests (no external test framework) |
+| Node.js `node:test` | MIT | 239 tests (no external test framework) |
 
 Sign-in (Clerk), the database (Neon), and hosting/functions (Vercel) are cloud services, not open source. [Plausible](https://plausible.io) visit analytics turns on only when `VITE_PLAUSIBLE_DOMAIN` is set.
 
@@ -1012,7 +1012,7 @@ Vercel configuration lives in [vercel.json](vercel.json).
 
 Recently confirmed:
 
-- `npm test` (`node --test`, 237 tests, 1 skipped without a database — parser, scoring, "This month", input checks, quote merging, auth isolation, and more)
+- `npm test` (`node --test`, 239 tests, 1 skipped without a database — parser, scoring, "This month", input checks, quote merging, auth isolation, and more)
 - `npm run lint`, `npm run build`
 - On `https://atomfolio.vercel.app`: score styles, "This month", and electron glow checked live
 - All eight `samples/demo/` CSVs load with no warnings

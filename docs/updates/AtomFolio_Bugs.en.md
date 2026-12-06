@@ -34,6 +34,7 @@
 | `npm run dev` could connect to the production database | It loaded a pulled `.env.local` as is | Database and Vercel variables from such a file are skipped; the file store is used | ✅ | `4f6d9a1` |
 | At 390px, atom names were 8–10px, partly clipped and visible through the panel | The atom sat under the rail, was wider than the screen, and the panel was translucent | Narrower rail, fitted atom, larger labels without corporate suffixes, solid panel. Checked in a 390px frame, not on a device | ✅ | `4f6d9a1` |
 | Unknown tickers answered 502 with an internal code; Korean listings had no company financials | Every failure was a provider error; financial sources were SEC and Yahoo only | Unknown symbols answer 404 `symbol-not-found`; Korean financials come from DART annual reports (needs `DART_API_KEY`) | ✅ | `4f6d9a1` |
+| "Move" to another portfolio dropped the holding's past records, leaving one row dated today; it might also stay in the original portfolio | A move was "delete, then add one row", and the add was computed from the state before the delete, so it could overwrite it | Both portfolios update in one step and every dated record of the holding moves (if the target already has the same date, its row is kept) | ✅ | (this PR) |
 
 ## 2026-08-16
 
