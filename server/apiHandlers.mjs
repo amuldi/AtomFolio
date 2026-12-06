@@ -37,7 +37,12 @@ import {
 import { checkRateLimit } from './rateLimit.mjs';
 import { getProductionReadiness } from './productionReadiness.mjs';
 import { fetchGuruQuotes, normalizeSince } from './guruQuotes.mjs';
-import { DartNotConfiguredError, fetchKoreanProfile, searchKoreanCompanies } from './dartFilings.mjs';
+import {
+  DartNotConfiguredError,
+  fetchKoreanFinancials,
+  fetchKoreanProfile,
+  searchKoreanCompanies,
+} from './dartFilings.mjs';
 import {
   SecNotConfiguredError,
   fetchBuzzProfile,
@@ -284,7 +289,13 @@ export async function handleMarketLiveRequest({ method, query, clientKey, sendJs
       sendJson(504, { error: 'Quote lookup timed out. Check the ticker.', code: 'market-live-timeout' });
       return;
     }
-    sendProviderError(sendJson, error, 'Market data fetch failed.', 'market-live-failed');
+    // Provider error codes stay in the log; the response says what the caller can act on.
+    if (error?.message === 'symbol-not-found') {
+      sendJson(404, { error: 'symbol-not-found', message: '해당 종목을 찾지 못했습니다. 티커를 확인해 주세요.' });
+      return;
+    }
+    recordApiError('provider', 'market-live-failed', error);
+    sendJson(502, { error: 'quote-unavailable', message: '지금은 시세를 가져올 수 없습니다. 잠시 후 다시 시도해 주세요.' });
   }
 }
 
@@ -415,6 +426,28 @@ export async function handleGuruQuotesRequest({ method, query, clientKey, sendJs
   }
 }
 
+// SEC and Yahoo have nothing for Korean listings; their statements come from DART.
+async function fetchFinancialsWithDart({ ticker, name }) {
+  const fromDart = async (symbol) => {
+    try {
+      return await fetchKoreanFinancials(symbol);
+    } catch (error) {
+      if (!(error instanceof DartNotConfiguredError)) {
+        recordApiError('provider', 'dart-financials-failed', error);
+      }
+      return null;
+    }
+  };
+
+  const direct = ticker ? await fromDart(ticker) : null;
+  if (direct) {
+    return direct;
+  }
+
+  const payload = await fetchCompanyFinancialsFromProviders({ ticker, name });
+  return payload.status === 'empty' && !ticker ? ((await fromDart(payload.symbol)) ?? payload) : payload;
+}
+
 export async function handleMarketFinancialsRequest({ method, query, clientKey, sendJson }) {
   if (method !== 'GET') {
     sendMethodNotAllowed(sendJson);
@@ -434,7 +467,7 @@ export async function handleMarketFinancialsRequest({ method, query, clientKey, 
       return;
     }
 
-    sendJson(200, await fetchCompanyFinancialsFromProviders({ ticker, name }));
+    sendJson(200, await fetchFinancialsWithDart({ ticker, name }));
   } catch (error) {
     sendProviderError(sendJson, error, 'Company financials fetch failed.', 'market-financials-failed');
   }

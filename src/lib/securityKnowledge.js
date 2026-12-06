@@ -689,6 +689,20 @@ async function searchWikidataByTicker(ticker) {
   }
 }
 
+// A Wikidata match only counts as a security when something says it is a business or a fund. A
+// matching name alone accepted a short story for "Oracle" and French communes for "Gap" and
+// "Target", and their country and description were shown as the holding's.
+const BUSINESS_PATTERN =
+  /\b(company|corporation|conglomerate|enterprise|business|manufacturer|retailer|bank|insurer|holdings?|airline|automaker|etf|exchange-traded fund|mutual fund|investment fund|index fund|investment trust|stock (market )?index)\b|기업|회사|은행|제조업체|지주|상장지수|펀드|주가 ?지수/i;
+
+export function isBusinessDescription(text) {
+  return BUSINESS_PATTERN.test(String(text ?? ''));
+}
+
+function isSecurityEntity(snapshot) {
+  return Boolean(snapshot?.exchanges?.length) || isBusinessDescription([snapshot?.description, ...(snapshot?.instances ?? [])].join(' / '));
+}
+
 function scoreWikidataSearchHit(hit, identifiers) {
   const hitLabel = normalizeSecurityKey(hit.label);
   const hitDescription = normalizeSecurityKey(hit.description);
@@ -745,6 +759,7 @@ async function searchWikidataByName(query, identifiers) {
   try {
     const response = await fetchJsonWithTimeout(url.toString());
     const best = [...(response?.search ?? [])]
+      .filter((candidate) => isBusinessDescription(candidate.description))
       .sort((left, right) => scoreWikidataSearchHit(right, identifiers) - scoreWikidataSearchHit(left, identifiers))
       .find((candidate) => scoreWikidataSearchHit(candidate, identifiers) > 0.5);
     const itemId = best?.id ?? '';
@@ -920,6 +935,19 @@ function scoreYahooFinanceQuote(quote, identifiers) {
   return score;
 }
 
+function matchesYahooIdentifier(quote, identifiers) {
+  const symbols = [normalizeSecurityKey(quote?.symbol), normalizeYahooSymbol(quote?.symbol)].filter(Boolean);
+  const names = [quote?.longname ?? quote?.longName, quote?.shortname ?? quote?.shortName]
+    .map((value) => normalizeSecurityKey(value))
+    .filter(Boolean);
+
+  return identifiers.some(
+    (identifier) =>
+      symbols.includes(identifier) ||
+      names.some((name) => name.includes(identifier) || identifier.includes(name)),
+  );
+}
+
 function buildYahooFinanceSnapshot(quote) {
   if (!quote?.symbol) {
     return null;
@@ -965,7 +993,7 @@ async function searchYahooFinance(item) {
     try {
       const response = await fetchJsonWithTimeout(url.toString(), {}, 3200);
       const bestQuote = [...(response?.quotes ?? [])]
-        .filter((quote) => quote?.symbol)
+        .filter((quote) => quote?.symbol && matchesYahooIdentifier(quote, normalizedIdentifiers))
         .sort(
           (left, right) =>
             scoreYahooFinanceQuote(right, normalizedIdentifiers) -
@@ -1225,14 +1253,15 @@ function mergeLiveKnowledge(item, liveKnowledge) {
     liveKnowledge.assetClass,
     liveSource,
   );
-  const shouldReplaceName =
-    !String(item.name ?? '').trim() ||
-    normalizeSecurityKey(item.name) === normalizeSecurityKey(item.code) ||
-    normalizeSecurityKey(item.name) === normalizeSecurityKey(item.label);
+  // A looked-up name only fills a gap (no name, or just the ticker or code); it never renames
+  // what the file or the user called the holding. Case matters: "Gap" is a name, "GAP" a ticker.
+  const isPlaceholderName = (value) => {
+    const text = String(value ?? '').trim();
+    return !text || /^\d{4,8}$/.test(text) || [item.code, item.ticker].some((code) => text === String(code ?? '').trim());
+  };
+  const shouldReplaceName = isPlaceholderName(item.name);
   const shouldReplaceLabel =
-    !String(item.label ?? '').trim() ||
-    /^\d{4,8}$/.test(String(item.label ?? '').trim()) ||
-    normalizeSecurityKey(item.label) === normalizeSecurityKey(item.code) ||
+    isPlaceholderName(item.label) ||
     shouldPreferSecurityNameLabel(item.label, [
       item.region,
       item.sector,
@@ -1352,20 +1381,15 @@ function mergeResolvedKnowledgeItem(baseItem, resolvedItem) {
   };
 }
 
-async function enrichPortfolioItemWithLiveKnowledge(item, options = {}) {
+async function resolveLiveKnowledge(item, options = {}) {
   const { force = false } = options;
-
-  if (typeof fetch !== 'function' || !needsLiveKnowledge(item)) {
-    return item;
-  }
-
   const cacheKey = buildKnowledgeLookupKey(item);
   if (!cacheKey) {
-    return item;
+    return null;
   }
 
   if (LIVE_KNOWLEDGE_CACHE.has(cacheKey) && !force) {
-    return mergeLiveKnowledge(item, LIVE_KNOWLEDGE_CACHE.get(cacheKey));
+    return LIVE_KNOWLEDGE_CACHE.get(cacheKey);
   }
 
   try {
@@ -1374,33 +1398,38 @@ async function enrichPortfolioItemWithLiveKnowledge(item, options = {}) {
 
     if (entityId) {
       const snapshot = await getWikidataEntitySnapshot(entityId);
-      liveKnowledge = buildLiveKnowledge(item, snapshot);
+      liveKnowledge = isSecurityEntity(snapshot) ? buildLiveKnowledge(item, snapshot) : null;
     }
 
     if (!liveKnowledge) {
       liveKnowledge = buildYahooLiveKnowledge(item, await searchYahooFinance(item));
     }
 
-    if (!liveKnowledge) {
-      return item;
+    if (liveKnowledge) {
+      LIVE_KNOWLEDGE_CACHE.set(cacheKey, liveKnowledge);
     }
 
-    LIVE_KNOWLEDGE_CACHE.set(cacheKey, liveKnowledge);
-    return mergeLiveKnowledge(item, liveKnowledge);
+    return liveKnowledge;
   } catch {
-    return item;
+    return null;
   }
 }
 
 export async function enrichPortfolioItemsWithLiveKnowledge(items, options = {}) {
-  if (!Array.isArray(items) || !items.length) {
+  if (!Array.isArray(items) || !items.length || typeof fetch !== 'function') {
     return items;
   }
 
-  const queue = [...new Set(items.map(buildKnowledgeLookupKey).filter(Boolean))].map((key) => [
-    key,
-    items.find((item) => buildKnowledgeLookupKey(item) === key),
-  ]);
+  // One lookup per security; what it finds is then merged into each row separately, so one row's
+  // own name, date or classification is never copied onto another.
+  const pending = new Map();
+  items.filter(needsLiveKnowledge).forEach((item) => {
+    const key = buildKnowledgeLookupKey(item);
+    if (key && !pending.has(key)) {
+      pending.set(key, item);
+    }
+  });
+  const queue = [...pending];
   const resolved = new Map();
 
   const workers = Array.from(
@@ -1413,7 +1442,7 @@ export async function enrichPortfolioItemsWithLiveKnowledge(items, options = {})
         }
 
         const [key, item] = next;
-        resolved.set(key, await enrichPortfolioItemWithLiveKnowledge(item, options));
+        resolved.set(key, await resolveLiveKnowledge(item, options));
       }
     },
   );
@@ -1421,12 +1450,12 @@ export async function enrichPortfolioItemsWithLiveKnowledge(items, options = {})
   await Promise.all(workers);
 
   return items.map((item) => {
-    const cacheKey = buildKnowledgeLookupKey(item);
-    if (!cacheKey || !resolved.has(cacheKey)) {
+    const knowledge = resolved.get(buildKnowledgeLookupKey(item));
+    if (!knowledge || !needsLiveKnowledge(item)) {
       return item;
     }
 
-    return mergeResolvedKnowledgeItem(item, resolved.get(cacheKey));
+    return mergeResolvedKnowledgeItem(item, mergeLiveKnowledge(item, knowledge));
   });
 }
 

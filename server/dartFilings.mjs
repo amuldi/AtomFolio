@@ -72,6 +72,59 @@ export function findKoreanCompany(corpCode) {
   return corp ? { corpCode: corp.c, name: corp.n, stockCode: corp.s } : null;
 }
 
+const STATEMENT_ACCOUNTS = [
+  { key: 'revenue', label: '매출', names: ['매출액', '수익(매출액)', '영업수익'] },
+  { key: 'operatingIncome', label: '영업이익', names: ['영업이익', '영업이익(손실)'] },
+  { key: 'netIncome', label: '순이익', names: ['당기순이익', '당기순이익(손실)'] },
+  { key: 'assets', label: '총자산', names: ['자산총계'] },
+  { key: 'liabilities', label: '총부채', names: ['부채총계'] },
+  { key: 'equity', label: '자본총계', names: ['자본총계'] },
+];
+
+function formatWon(value) {
+  const size = Math.abs(value);
+  if (size >= 1e12) return `₩${(value / 1e12).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}조`;
+  if (size >= 1e8) return `₩${Math.round(value / 1e8).toLocaleString('ko-KR')}억`;
+  return `₩${value.toLocaleString('ko-KR')}`;
+}
+
+// Key accounts of the latest annual report, in the shape the company financials card reads.
+// `symbol` is a listing code such as 005930 or 005930.KS; anything else returns null.
+export async function fetchKoreanFinancials(symbol) {
+  const stockCode = String(symbol ?? '').trim().toUpperCase().match(/^(\d[0-9A-Z]{5})(\.(KS|KQ))?$/)?.[1];
+  const corp = stockCode ? corps().find((candidate) => candidate.s === stockCode) : null;
+  if (!corp) return null;
+
+  return cached(`dart-financials:${corp.c}`, 60 * 60_000, async () => {
+    const thisYear = new Date().getFullYear();
+    for (const year of [thisYear - 1, thisYear - 2]) {
+      const rows = await dartGet('fnlttSinglAcnt', { corp_code: corp.c, bsns_year: String(year), reprt_code: '11011' });
+      if (!rows.length) continue;
+      // Consolidated statements when the company files them.
+      const basis = rows.some((row) => row.fs_div === 'CFS') ? 'CFS' : 'OFS';
+      const sourceUrl = `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${rows[0].rcept_no}`;
+      const metrics = STATEMENT_ACCOUNTS.flatMap(({ key, label, names }) => {
+        const row = rows.find((candidate) => candidate.fs_div === basis && names.includes(String(candidate.account_nm).trim()));
+        const value = toNumber(row?.thstrm_amount || NaN);
+        if (value === null) return [];
+        return [{ key, label, value, displayValue: formatWon(value), currency: 'KRW', unit: 'KRW', period: `${year} 사업보고서`, periodEnd: `${year}-12-31`, filedAt: '', source: 'DART', sourceUrl }];
+      });
+      if (!metrics.length) continue;
+      return {
+        symbol: String(symbol).trim().toUpperCase(),
+        name: corp.n,
+        updatedAt: Date.now(),
+        status: 'ok',
+        source: 'DART',
+        sourceUrls: [{ label: 'DART', url: sourceUrl }],
+        sections: [{ key: 'dart-statements', title: basis === 'CFS' ? '최근 공시 재무 (연결)' : '최근 공시 재무 (별도)', source: 'DART', metrics }],
+        warnings: [],
+      };
+    }
+    return null;
+  });
+}
+
 // Largest shareholder and related parties from the latest annual report, as the share of common
 // stock each holds. Weights are the actual stake (they do not sum to 1).
 async function fetchOwners(corpCode) {

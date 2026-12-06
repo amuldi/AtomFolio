@@ -105,7 +105,7 @@ export function CommandPalette({
     const rows = [];
     (portfolioEntries ?? []).forEach((entry) => {
       const sourceItems = (entry.timelineItems?.length ? entry.timelineItems : entry.items) ?? [];
-      buildGroupedHoldingItems(sourceItems).forEach((item, itemIndex) => {
+      buildGroupedHoldingItems(sourceItems, entry.items).forEach((item, itemIndex) => {
         rows.push({
           key: `${entry.id}:${item.holdingGroupKey ?? itemIndex}`,
           entryId: entry.id,

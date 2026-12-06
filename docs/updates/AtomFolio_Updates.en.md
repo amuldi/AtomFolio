@@ -12,6 +12,13 @@
 > sessions that actually did the work. Bugs found along the way are tracked separately in
 > [`AtomFolio_Bugs.en.md`](AtomFolio_Bugs.en.md).
 
+## 2026-12-06 — Keeping history intact, company matching, phone layout
+
+- Quotes and company lookups no longer change the history from your CSV. Editing and deleting a holding touch the right rows.
+- Fixed wrong company matches (Oracle, Gap, Target), the privacy policy text, and `npm run dev` reaching the production database.
+- Fixed the atom and panel at 390px, and Korean listings now get company financials from DART.
+- Details in the [bug log](AtomFolio_Bugs.en.md). Tests: 236 of 237 pass, 1 skipped. Pending PR merge and deploy.
+
 ## 2026-12-05 — Fixes for lost prices, a server crash and upload errors (PR #6)
 
 - A failed quote refresh no longer wipes stored live prices; only holdings that received a new quote change. Checked in the browser by forcing 11 lookups to fail: 11/11 prices stayed.

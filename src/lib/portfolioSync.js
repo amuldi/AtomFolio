@@ -1,61 +1,28 @@
 // Pure helpers behind live-quote refresh and autosave, kept out of App.jsx so they can be tested.
 // These sit on the two paths that write a user's holdings back to the server, which is where a
-// silent bug costs real data (see applyEnrichedRowsToEntry).
+// silent bug costs real data (see applyQuotesToEntry).
 
-// Writes quote-enriched rows back into a portfolio entry. Rows are matched by *object identity*
-// with the rows that were sent for enrichment, never by position.
+// Writes live quotes onto the holdings of an entry. Only `items` (what is held now) changes —
+// `timelineItems` is the recorded history and never receives a quote.
 //
-// An earlier version merged by index: a refresh seeded with the first 20 timeline rows was written
-// over `entry.items` position by position whenever the timeline length differed (it does as soon
-// as a daily snapshot pushes it past 20 rows). Unrelated rows landed in holding slots, duplicates
-// collapsed, and real holdings disappeared from the portfolio and were then autosaved.
-//
-// `collapse` turns timeline rows into display holdings; `identityKey` names a holding.
-export function applyEnrichedRowsToEntry(entry, seedItems, enrichedItems, { collapse, identityKey }) {
-  const enrichedBySeed = new Map(
-    (seedItems ?? []).map((seed, index) => [seed, enrichedItems?.[index] ?? seed]),
-  );
-  const swap = (row) => enrichedBySeed.get(row) ?? row;
-  // A failed lookup hands the seed row back untouched. Only holdings that actually received
-  // something new may change; rebuilding the others from timeline rows dropped their live price.
-  const refreshedKeys = new Set(
-    [...enrichedBySeed].filter(([seed, next]) => next !== seed).map(([seed]) => identityKey(seed)),
-  );
-  if (!refreshedKeys.size) {
-    return entry;
-  }
-  const timeline = Array.isArray(entry?.timelineItems) ? entry.timelineItems : [];
+// Quotes are matched by security, not by position or object: an earlier version merged rows by
+// index and dropped real holdings, and matching objects lost the quotes whenever anything else
+// touched the holdings while the request was in flight. A holding whose lookup failed is simply
+// absent from `quoteByKey` and keeps the price it already had.
+export function applyQuotesToEntry(entry, quoteByKey, { keyOf, applyQuote }) {
   const items = Array.isArray(entry?.items) ? entry.items : [];
-  const timelineHits = timeline.filter((row) => enrichedBySeed.has(row)).length;
-  const itemHits = items.filter((row) => enrichedBySeed.has(row)).length;
+  let changed = false;
+  const nextItems = items.map((item) => {
+    const quote = quoteByKey.get(keyOf(item));
+    if (!quote) {
+      return item;
+    }
+    const next = applyQuote(item, quote);
+    changed = changed || next !== item;
+    return next;
+  });
 
-  let nextTimeline = timeline;
-  let nextItems = items;
-  if (timelineHits > 0) {
-    nextTimeline = timeline.map(swap);
-    const previousByKey = new Map(items.map((item) => [identityKey(item), item]));
-    nextItems = collapse(nextTimeline).map((item) => {
-      const key = identityKey(item);
-      return refreshedKeys.has(key) ? item : (previousByKey.get(key) ?? item);
-    });
-  } else if (itemHits > 0) {
-    nextItems = collapse(items.map(swap));
-  } else {
-    // The entry changed while quotes were in flight; nothing to match safely.
-    return entry;
-  }
-
-  // A price refresh must never change which holdings exist.
-  const nextKeys = new Set(nextItems.map(identityKey));
-  if (items.some((item) => !nextKeys.has(identityKey(item)))) {
-    return entry;
-  }
-
-  return {
-    ...entry,
-    items: nextItems,
-    timelineItems: timelineHits > 0 ? nextTimeline : entry.timelineItems,
-  };
+  return changed ? { ...entry, items: nextItems } : entry;
 }
 
 // The rows to refresh: the latest row of each holding. The first N rows of a long timeline are

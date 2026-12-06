@@ -238,13 +238,22 @@ function textUnits(text) {
   return units;
 }
 
+// The stage is scaled down to fit a phone, which left names about 8px tall. There (zoom > 1) the
+// labels are drawn larger, and the corporate suffix goes so the name that remains still fits.
+function resolveLabelText(atom, maxLength, zoom) {
+  const label = String(atom.label ?? '');
+  const short =
+    zoom > 1 ? label.replace(/(\.com)?,?\s+(Inc\.?|Corporation|Corp\.?|Company|Platforms,? Inc\.?|Ltd\.?)$|\.com,? Inc\.?$/i, '') : label;
+  return truncateLabelText(short || label, maxLength);
+}
+
 // Bigger electrons get bigger handwriting, so the label hierarchy matches the size hierarchy.
 function resolveLabelScale(atom) {
   return Number.isFinite(atom.sizeRatio) ? 0.86 + 0.34 * Math.sqrt(atom.sizeRatio) : 1;
 }
 
-function estimateLabelBox(atom, layout, text) {
-  const scale = resolveLabelScale(atom);
+function estimateLabelBox(atom, layout, text, zoom = 1) {
+  const scale = resolveLabelScale(atom) * zoom;
   // The detail line ("8.2% · ▼12.8% · …") is often wider than the name, so measure both.
   const width =
     (Math.max(textUnits(text) * LABEL_CHAR_WIDTH, textUnits(buildLabelDetail(atom)) * DETAIL_CHAR_WIDTH) +
@@ -300,7 +309,7 @@ export function separateAtoms(atoms, passes = 4) {
   return next;
 }
 
-export function computeLabelPlacements(atoms, maxLength = null) {
+export function computeLabelPlacements(atoms, maxLength = null, zoom = 1) {
   const ordered = [...atoms].sort((left, right) => {
     const score = (atom) =>
       (atom.isSelected ? 10 : 0) + (atom.hoverMix ?? 0) * 5 + (atom.dimmed ? -5 : 0) + (atom.depth ?? 0);
@@ -314,11 +323,12 @@ export function computeLabelPlacements(atoms, maxLength = null) {
   const placements = new Map();
 
   for (const atom of ordered) {
-    const box = estimateLabelBox(atom, resolveLabelLayout(atom), truncateLabelText(atom.label, maxLength));
+    const box = estimateLabelBox(atom, resolveLabelLayout(atom), resolveLabelText(atom, maxLength, zoom), zoom);
     // A long name on an outermost electron would run past the stage and under the drawer.
     const inward = Math.max(0, -LABEL_EDGE - box.left) - Math.max(0, box.right - LABEL_EDGE);
-    const candidates = LABEL_OFFSETS.map(([offsetX, dy]) => {
-      const dx = Math.min(Math.max(offsetX + inward, -LABEL_EDGE - box.left), LABEL_EDGE - box.right);
+    const candidates = LABEL_OFFSETS.map(([offsetX, offsetY]) => {
+      const dx = Math.min(Math.max(offsetX * zoom + inward, -LABEL_EDGE - box.left), LABEL_EDGE - box.right);
+      const dy = offsetY * zoom;
       return {
         dx,
         dy,
@@ -344,7 +354,7 @@ export function computeLabelPlacements(atoms, maxLength = null) {
   return placements;
 }
 
-export function AtomLabel({ atom, maxLength = null, occluded = false, dx = 0, dy = 0 }) {
+export function AtomLabel({ atom, maxLength = null, zoom = 1, occluded = false, dx = 0, dy = 0 }) {
   const { direction, anchor, baseX, noteX, noteY } = resolveLabelLayout(atom);
   const opacity =
     (0.74 + atom.depth * 0.26 + atom.hoverMix * 0.08) *
@@ -353,8 +363,8 @@ export function AtomLabel({ atom, maxLength = null, occluded = false, dx = 0, dy
   // Only the name gets clamped, not the detail (return %) line below it — that's already short
   // ("+12.3%") and truncating it could hide the sign, which matters a lot more than a few extra
   // characters of a company name do.
-  const labelText = truncateLabelText(atom.label, maxLength);
-  const labelScale = resolveLabelScale(atom);
+  const labelText = resolveLabelText(atom, maxLength, zoom);
+  const labelScale = resolveLabelScale(atom) * zoom;
   const detailText = buildLabelDetail(atom);
 
   return (
@@ -533,6 +543,7 @@ export function AtomSketch({
   svgRef,
   ariaLabel,
   maxLabelLength = null,
+  labelZoom = 1,
   highlightActive,
   burstKey = 0,
   onCenterClick,
@@ -551,7 +562,7 @@ export function AtomSketch({
   const frontAtoms = atoms
     .filter((atom) => atom.position.z >= 0)
     .sort((left, right) => left.position.z - right.position.z);
-  const labelPlacements = computeLabelPlacements(atoms, maxLabelLength);
+  const labelPlacements = computeLabelPlacements(atoms, maxLabelLength, labelZoom);
   const centerGlowDrift = standalone ? (Math.sin(centerMotion * 0.56 - 0.6) * 0.5 + 0.5) : 0;
   const centerBlinkWave = standalone ? (Math.sin(centerMotion * 1.74 - 0.85) * 0.5 + 0.5) : 0;
   const centerScale = standalone
@@ -850,6 +861,7 @@ export function AtomSketch({
             key={`label-${atom.id}`}
             atom={atom}
             maxLength={maxLabelLength}
+            zoom={labelZoom}
             occluded={labelPlacements.get(atom.id)?.occluded}
             dx={labelPlacements.get(atom.id)?.dx}
             dy={labelPlacements.get(atom.id)?.dy}

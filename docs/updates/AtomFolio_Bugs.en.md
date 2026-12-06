@@ -20,6 +20,21 @@
 
 ---
 
+## 2026-12-06
+
+| Symptom | Root cause | Fix | Status | Commit |
+| --- | --- | --- | --- | --- |
+| Fetching quotes replaced the CSV's past returns with today's day change, and saved that; daily returns went wrong too | Quotes were written into the whole history (`timelineItems`), and the day-change label was an alias of return | Quotes go to current holdings (`items`) only, under their own label. Damaged rows are rebuilt from value ÷ cost (wrong values removed where that is impossible) | ✅ | `4f6d9a1` |
+| For CSVs without region/sector columns, a November row took June’s date and value | Merging company data copied the first row of a security onto the others | Only company profile fields are merged | ✅ | `4f6d9a1` |
+| Editing a holding overwrote the row at its on-screen position (another date, sometimes another security); after daily snapshots, a deleted holding could come back | Imported rows have no id and the list position was used as a history position; the form always saved today’s date and the live return | Edits target the holding’s latest row and keep its date, value and return; deletion uses ids and positions together | ✅ | `4f6d9a1` |
+| Right after upload the list and the atom showed different returns (Meta -4.8% vs +11.7%) | The list was rebuilt from history, the atom used current holdings | The list shows current holdings | ✅ | `4f6d9a1` |
+| Daily return (+14.7%) disagreed with the monthly return (+18.0%) | A plain average of holding returns | Weighted by cost | ✅ | `4f6d9a1` |
+| Oracle appeared as a short story (region Korea), Gap and Target as French communes | Any Wikidata hit with a matching name was accepted and replaced the file’s name; the server cache mixed values between requests | Only business or fund matches are used, names only fill gaps, the cache applies to identical input. Saved bad matches are removed on load | ✅ | `4f6d9a1` |
+| The privacy policy said guest data stays in the browser; it is also stored on the server | Text had drifted from behavior | Storage, retention, deletion and outside lookups now match behavior. A contact email is still unset | ✅ | `4f6d9a1` |
+| `npm run dev` could connect to the production database | It loaded a pulled `.env.local` as is | Database and Vercel variables from such a file are skipped; the file store is used | ✅ | `4f6d9a1` |
+| At 390px, atom names were 8–10px, partly clipped and visible through the panel | The atom sat under the rail, was wider than the screen, and the panel was translucent | Narrower rail, fitted atom, larger labels without corporate suffixes, solid panel. Checked in a 390px frame, not on a device | ✅ | `4f6d9a1` |
+| Unknown tickers answered 502 with an internal code; Korean listings had no company financials | Every failure was a provider error; financial sources were SEC and Yahoo only | Unknown symbols answer 404 `symbol-not-found`; Korean financials come from DART annual reports (needs `DART_API_KEY`) | ✅ | `4f6d9a1` |
+
 ## 2026-08-16
 
 | Symptom | Root cause | Fix | Status | Commit |

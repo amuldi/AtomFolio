@@ -19,10 +19,21 @@ import {
 import { createPortfolioScorecard } from './lib/portfolioScoring.js';
 import { detectHoldingIssues, suggestHoldingFix } from './lib/holdingIssues.js';
 import {
-  applyEnrichedRowsToEntry,
+  applyQuotesToEntry,
   selectChangedEntries,
   selectLatestRowPerHolding,
 } from './lib/portfolioSync.js';
+import {
+  DAY_CHANGE_LABEL,
+  applyHoldingEdit,
+  applyLiveQuoteFields,
+  carryOverLiveQuotes,
+  findEditedRowIndex,
+  mergeSecurityMetadataItems,
+  removeHoldingRows,
+  repairStoredRows,
+  toRecordedSnapshot,
+} from './lib/holdingUpdates.js';
 import {
   createPortfolioAnalyticsSummary,
   readRecordedReturnRate,
@@ -43,10 +54,6 @@ import {
 } from './utils/holdings.js';
 import {
   fetchLiveMarketData,
-  formatMarketChange,
-  formatMarketChangePercent,
-  formatMarketPrice,
-  formatMarketTime,
 } from './lib/liveMarketData.js';
 import {
   createServerPortfolio,
@@ -73,7 +80,6 @@ import {
   getSignedValueToneClass,
   normalizeCurrencyCode,
   resolveEntryReviewStatus,
-  resolveMarketDisplayName,
   summarizePortfolioEntryAccounts,
 } from './lib/toolDrawerShared.js';
 import {
@@ -225,9 +231,11 @@ function wait(ms) {
 }
 
 function createPortfolioEntryFromPayload(payload, entryId) {
-  const timelineItems = Array.isArray(payload?.timelineItems) ? payload.timelineItems : [];
+  const timelineItems = repairStoredRows(
+    Array.isArray(payload?.timelineItems) ? payload.timelineItems : [],
+  );
   const rawDisplayItems = Array.isArray(payload?.items)
-    ? payload.items
+    ? repairStoredRows(payload.items)
     : collapsePortfolioItemsForDisplayShared(timelineItems);
   const displayItems = collapsePortfolioItemsForDisplayShared(rawDisplayItems);
 
@@ -562,7 +570,7 @@ function rollForwardPortfolioEntry(entry, savedAt, dateBasis = 'kst') {
       }
 
       existingItemKeys.add(itemKey);
-      appendedItems.push(createDailyPortfolioSnapshotItem(item, dateKey, index));
+      appendedItems.push(createDailyPortfolioSnapshotItem(toRecordedSnapshot(item), dateKey, index));
     });
 
     existingSnapshotKeysByDate.set(dateKey, existingItemKeys);
@@ -581,7 +589,7 @@ function rollForwardPortfolioEntry(entry, savedAt, dateBasis = 'kst') {
 
   return {
     ...entry,
-    items: collapsePortfolioItemsForDisplayShared(nextTimelineItems),
+    items: sourceItems,
     timelineItems: nextTimelineItems,
     metadata: {
       ...(entry?.metadata ?? {}),
@@ -1136,6 +1144,7 @@ const EXTRA_FIELD_LABELS_EN = {
   현재가: 'Price',
   '상장 시장': 'Exchange',
   등락률: 'Day change',
+  [DAY_CHANGE_LABEL]: 'Day change',
 };
 
 function atomInfoFallbackValue(language = 'ko') {
@@ -1570,137 +1579,6 @@ function metadataMergeKey(item) {
   );
 }
 
-function mergeSecurityMetadataItems(baseItems, enrichedItems) {
-  if (!Array.isArray(baseItems) || !Array.isArray(enrichedItems) || !enrichedItems.length) {
-    return baseItems;
-  }
-
-  const enrichedByKey = new Map();
-  enrichedItems.forEach((item, index) => {
-    const key = metadataMergeKey(item) || `index:${index}`;
-    if (!enrichedByKey.has(key)) {
-      enrichedByKey.set(key, item);
-    }
-  });
-
-  return baseItems.map((item, index) => {
-    const key = metadataMergeKey(item) || `index:${index}`;
-    return mergeSecurityMetadataItem(item, enrichedByKey.get(key) ?? enrichedItems[index]);
-  });
-}
-
-const LIVE_QUOTE_ITEM_KEYS = [
-  'marketPrice',
-  'marketCurrency',
-  'currency',
-  'marketUpdatedAt',
-  'marketSource',
-  'quoteSource',
-  'latestPrice',
-  'marketChange',
-  'marketChangePercent',
-];
-const LIVE_QUOTE_FIELD_LABELS = new Set(
-  ['현재가', '전일대비', '등락률', '통화', '시세시각', '시세출처'].map(normalizeDisplayKey),
-);
-
-function mergeSecurityMetadataFields(currentFields, enrichedFields, keepLiveQuoteFields) {
-  const nextFields = Array.isArray(currentFields) ? [...currentFields] : [];
-
-  for (const field of enrichedFields ?? []) {
-    const label = String(field?.label ?? '').trim();
-    const value = String(field?.value ?? '').trim();
-
-    if (!label || !value) {
-      continue;
-    }
-
-    const normalizedLabel = normalizeDisplayKey(label);
-    const existingIndex = nextFields.findIndex(
-      (currentField) => normalizeDisplayKey(currentField?.label) === normalizedLabel,
-    );
-
-    if (existingIndex >= 0) {
-      if (keepLiveQuoteFields && LIVE_QUOTE_FIELD_LABELS.has(normalizedLabel)) {
-        continue;
-      }
-
-      nextFields[existingIndex] = { label, value };
-    } else {
-      nextFields.push({ label, value });
-    }
-  }
-
-  return nextFields;
-}
-
-function mergeSecurityMetadataItem(currentItem, enrichedItem) {
-  if (!enrichedItem) {
-    return currentItem;
-  }
-
-  const keepLiveQuoteFields = Boolean(
-    currentItem?.marketSource ||
-    currentItem?.quoteSource ||
-    Number.isFinite(currentItem?.latestPrice),
-  );
-  const nextItem = {
-    ...currentItem,
-    ...enrichedItem,
-    fields: mergeSecurityMetadataFields(
-      currentItem?.fields,
-      enrichedItem?.fields,
-      keepLiveQuoteFields,
-    ),
-    metadataSourceByField: {
-      ...(currentItem?.metadataSourceByField ?? {}),
-      ...(enrichedItem?.metadataSourceByField ?? {}),
-    },
-  };
-
-  if (keepLiveQuoteFields) {
-    for (const key of LIVE_QUOTE_ITEM_KEYS) {
-      if (
-        currentItem?.[key] !== undefined &&
-        currentItem?.[key] !== null &&
-        currentItem?.[key] !== ''
-      ) {
-        nextItem[key] = currentItem[key];
-      }
-    }
-  }
-
-  return nextItem;
-}
-
-function normalizeQuoteFieldValue(value) {
-  return String(value ?? '').trim();
-}
-
-function upsertQuoteField(fields, label, value) {
-  const cleanValue = normalizeQuoteFieldValue(value);
-
-  if (!cleanValue) {
-    return Array.isArray(fields) ? fields : [];
-  }
-
-  const nextFields = Array.isArray(fields) ? [...fields] : [];
-  const targetKey = resolveFieldLabelKey(label) || normalizeDisplayKey(label);
-  const index = nextFields.findIndex((field) => {
-    const fieldKey = resolveFieldLabelKey(field?.label) || normalizeDisplayKey(field?.label);
-    return fieldKey === targetKey;
-  });
-  const nextField = { label, value: cleanValue };
-
-  if (index >= 0) {
-    nextFields[index] = nextField;
-  } else {
-    nextFields.push(nextField);
-  }
-
-  return nextFields;
-}
-
 // Latest display FX rates, kept current by App (see the effect next to displayFxRates). Used to
 // recompute a holding's return when a live quote arrives — that runs outside React.
 let latestFxRatesForQuotes = buildDisplayFxRates();
@@ -1796,55 +1674,6 @@ function applyLiveQuoteToPortfolioItem(item, quote) {
   return withLiveReturnDetail(applyLiveQuoteFields(item, quote));
 }
 
-function applyLiveQuoteFields(item, quote) {
-
-  const displayName =
-    resolveMarketDisplayName(quote) || item?.stockName || item?.name || item?.label;
-  const symbol = String(quote.symbol ?? item?.ticker ?? item?.stockCode ?? item?.code ?? '').trim();
-  const marketPrice = formatMarketPrice(quote.latestPrice, quote.currency);
-  const marketUpdatedAt = formatMarketTime(quote.updatedAt, 'ko');
-  let fields = Array.isArray(item?.fields) ? [...item.fields] : [];
-
-  fields = upsertQuoteField(fields, '종목 티커', symbol);
-  fields = upsertQuoteField(fields, '종목명', displayName);
-  fields = upsertQuoteField(fields, '현재가', marketPrice);
-  fields = upsertQuoteField(fields, '전일대비', formatMarketChange(quote.change));
-  fields = upsertQuoteField(fields, '등락률', formatMarketChangePercent(quote.changePercent));
-  fields = upsertQuoteField(fields, '통화', quote.currency || 'KRW');
-  fields = upsertQuoteField(fields, '시세시각', marketUpdatedAt);
-  fields = upsertQuoteField(fields, '시세출처', quote.source);
-  fields = upsertQuoteField(fields, '상장 시장', quote.exchangeName);
-
-  return {
-    ...item,
-    label: displayName || item.label,
-    name: displayName || item.name,
-    companyName: displayName || item.companyName,
-    stockName: displayName || item.stockName,
-    stockCode: symbol || item.stockCode,
-    ticker: symbol || item.ticker,
-    code: symbol || item.code,
-    marketPrice,
-    marketCurrency: quote.currency || item.marketCurrency || 'KRW',
-    currency: quote.currency || item.currency || 'KRW',
-    marketUpdatedAt,
-    marketSource: quote.source,
-    quoteSource: quote.source,
-    latestPrice: quote.latestPrice,
-    marketChange: quote.change,
-    marketChangePercent: quote.changePercent,
-    fields,
-    metadataSourceByField: {
-      ...(item.metadataSourceByField ?? {}),
-      stockName: 'live-market',
-      stockCode: 'live-market',
-      ticker: 'live-market',
-      marketPrice: 'live-market',
-      currency: 'live-market',
-    },
-  };
-}
-
 function liveQuoteLookupForItem(item) {
   const rawTicker =
     String(item?.ticker ?? item?.stockCode ?? item?.code ?? '').trim() ||
@@ -1925,9 +1754,10 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-async function enrichPortfolioItemsWithLiveQuotes(items) {
+async function fetchLiveQuotesForItems(items) {
+  const quoteByKey = new Map();
   if (!Array.isArray(items) || !items.length) {
-    return items;
+    return quoteByKey;
   }
 
   const lookups = [];
@@ -1943,8 +1773,6 @@ async function enrichPortfolioItemsWithLiveQuotes(items) {
     lookups.push(lookup);
   });
 
-  const quoteByKey = new Map();
-
   await mapWithConcurrency(lookups.slice(0, 80), LIVE_QUOTE_FETCH_CONCURRENCY, async (lookup) => {
     try {
       const quote = await fetchLiveMarketData({
@@ -1959,12 +1787,16 @@ async function enrichPortfolioItemsWithLiveQuotes(items) {
     }
   });
 
-  return items.map((item) => {
-    const lookup = liveQuoteLookupForItem(item);
-    return quoteByKey.has(lookup.key)
-      ? applyLiveQuoteToPortfolioItem(item, quoteByKey.get(lookup.key))
-      : item;
-  });
+  return quoteByKey;
+}
+
+function rebuildHoldings(timelineRows, previousItems) {
+  return carryOverLiveQuotes(
+    collapsePortfolioItemsForDisplayShared(timelineRows),
+    previousItems,
+    holdingIdentityKey,
+    withLiveReturnDetail,
+  );
 }
 
 function holdingIdentityKey(item) {
@@ -2215,6 +2047,7 @@ function SceneAtomLayer({
   svgRef,
   ariaLabel,
   maxLabelLength,
+  labelZoom,
   burstKey,
   onCenterClick,
   onPointerDown,
@@ -2281,6 +2114,7 @@ function SceneAtomLayer({
         svgRef={svgRef}
         ariaLabel={ariaLabel}
         maxLabelLength={maxLabelLength}
+        labelZoom={labelZoom}
         highlightActive={highlightActive}
         burstKey={burstKey}
         centerFocusActive={Boolean(selectedAtomId)}
@@ -2453,7 +2287,8 @@ export default function App() {
   // stage — see AtomLabel in components/atom/index.jsx for where this actually gets applied.
   // null = no truncation (the existing, unclamped desktop behavior).
   const windowWidth = useViewportWidth();
-  const atomLabelMaxLength = windowWidth < 480 ? 13 : windowWidth < 768 ? 20 : null;
+  const atomLabelMaxLength = windowWidth < 560 ? 11 : windowWidth < 768 ? 20 : null;
+  const atomLabelZoom = windowWidth < 560 ? 1.65 : 1;
   const atomsRef = useRef(
     generateAtomLayout([], { resolveLabel: resolveAtomStockDisplayName }).map(createAtomState),
   );
@@ -2895,31 +2730,38 @@ export default function App() {
       return;
     }
 
+    // Tracked per holding: a later request only supersedes an earlier one for the holdings it
+    // actually asks about, so a partial refresh can't discard the rest of a full one.
     const tokens = liveQuoteEnrichmentTokenRef.current;
-    const requestId = (tokens.get(entryId) ?? 0) + 1;
-    tokens.set(entryId, requestId);
+    const requested = seedItems.map((item) => {
+      const key = liveQuoteLookupForItem(item).key;
+      const tokenKey = `${entryId}|${key}`;
+      const requestId = (tokens.get(tokenKey) ?? 0) + 1;
+      tokens.set(tokenKey, requestId);
+      return { key, tokenKey, requestId };
+    });
 
     void (async () => {
       try {
-        const enrichedItems = await enrichPortfolioItemsWithLiveQuotes(seedItems);
-
-        if (tokens.get(entryId) !== requestId) {
-          // A newer enrichment for this same entry was scheduled (and possibly already
-          // resolved) while this one was in flight — apply nothing so its stale quotes can't
-          // clobber whatever the newer round already wrote.
+        const quoteByKey = await fetchLiveQuotesForItems(seedItems);
+        requested.forEach(({ key, tokenKey, requestId }) => {
+          if (tokens.get(tokenKey) > requestId) {
+            quoteByKey.delete(key);
+          }
+        });
+        if (!quoteByKey.size) {
           return;
         }
 
         setPortfolioEntries((current) =>
-          current.map((entry) => {
-            if (entry.id !== entryId) {
-              return entry;
-            }
-            return applyEnrichedRowsToEntry(entry, seedItems, enrichedItems, {
-              collapse: collapsePortfolioItemsForDisplayShared,
-              identityKey: holdingIdentityKey,
-            });
-          }),
+          current.map((entry) =>
+            entry.id === entryId
+              ? applyQuotesToEntry(entry, quoteByKey, {
+                  keyOf: (item) => liveQuoteLookupForItem(item).key,
+                  applyQuote: applyLiveQuoteToPortfolioItem,
+                })
+              : entry,
+          ),
         );
       } catch {
         // Keep uploaded portfolio data when live quote normalization fails.
@@ -2946,19 +2788,20 @@ export default function App() {
             continue;
           }
 
+          const sentItems = workingItems;
           workingItems = enrichment.items;
+          const mergeProfiles = (rows) =>
+            mergeSecurityMetadataItems(rows, enrichment.items, sentItems, metadataMergeKey);
 
           setPortfolioEntries((current) =>
             current.map((entry) =>
               entry.id === entryId
                 ? {
                     ...entry,
-                    items: mergeSecurityMetadataItems(entry.items, enrichment.items),
-                    timelineItems:
-                      Array.isArray(entry.timelineItems) &&
-                      entry.timelineItems.length === enrichment.items.length
-                        ? mergeSecurityMetadataItems(entry.timelineItems, enrichment.items)
-                        : entry.timelineItems,
+                    items: mergeProfiles(entry.items),
+                    timelineItems: entry.timelineItems?.length
+                      ? mergeProfiles(entry.timelineItems)
+                      : entry.timelineItems,
                   }
                 : entry,
             ),
@@ -2994,11 +2837,13 @@ export default function App() {
         sourceItems.map(metadataMergeKey).filter(Boolean).join('|') ||
         `${entry.fileName ?? entry.id}:${sourceItems.length}`;
 
-      if (sourceItems.some(hasMissingLiveQuote)) {
+      // Quotes are for current holdings only; history rows never need one.
+      const holdings = entry.items?.length ? entry.items : sourceItems;
+      if (holdings.some(hasMissingLiveQuote)) {
         const quoteKey = `${entry.id}:quote:${identifierKey}`;
         if (!portfolioAutoEnrichmentRef.current.has(quoteKey)) {
           portfolioAutoEnrichmentRef.current.add(quoteKey);
-          scheduleLiveQuoteEnrichment(entry.id, sourceItems);
+          scheduleLiveQuoteEnrichment(entry.id, holdings);
         }
       }
 
@@ -3008,19 +2853,18 @@ export default function App() {
           portfolioAutoEnrichmentRef.current.add(metadataKey);
           const locallyEnrichedItems = sourceItems.map((item) => enrichPortfolioItem(item));
 
+          const mergeProfiles = (rows) =>
+            mergeSecurityMetadataItems(rows, locallyEnrichedItems, sourceItems, metadataMergeKey);
+
           setPortfolioEntries((current) =>
             current.map((currentEntry) =>
               currentEntry.id === entry.id
                 ? {
                     ...currentEntry,
-                    items: mergeSecurityMetadataItems(currentEntry.items, locallyEnrichedItems),
-                    timelineItems:
-                      Array.isArray(currentEntry.timelineItems) && currentEntry.timelineItems.length
-                        ? mergeSecurityMetadataItems(
-                            currentEntry.timelineItems,
-                            locallyEnrichedItems,
-                          )
-                        : currentEntry.timelineItems,
+                    items: mergeProfiles(currentEntry.items),
+                    timelineItems: currentEntry.timelineItems?.length
+                      ? mergeProfiles(currentEntry.timelineItems)
+                      : currentEntry.timelineItems,
                   }
                 : currentEntry,
             ),
@@ -3822,9 +3666,7 @@ export default function App() {
   // portfolioTimelineItems directly — those are fresh array references on every render (the atom
   // scene's RAF loop re-renders far more often than every 90s), so depending on them would reset
   // the interval before it ever got a chance to fire.
-  activePortfolioLiveItemsRef.current = portfolioTimelineItems.length
-    ? portfolioTimelineItems
-    : portfolioItems;
+  activePortfolioLiveItemsRef.current = portfolioItems;
 
   // Keeps the holdings on screen genuinely live rather than a one-time backfill: the effect below
   // (portfolioAutoEnrichmentRef-gated) only ever fetches a quote once per holding, the first time
@@ -4672,7 +4514,7 @@ export default function App() {
 
       return {
         ...entry,
-        items: collapsePortfolioItemsForDisplayShared(nextItems),
+        items: rebuildHoldings(nextItems, entry.items),
         timelineItems: nextItems,
         parserDiagnostics: {
           ...(entry.parserDiagnostics ?? {}),
@@ -4685,7 +4527,7 @@ export default function App() {
     void switchToPortfolio(entryId);
   };
 
-  const handleUpdatePortfolioHolding = ({ entryId, itemId, itemIndex, accountName, row }) => {
+  const handleUpdatePortfolioHolding = ({ entryId, itemId, itemIndex, itemIndexes, accountName, row }) => {
     if (!entryId || !row) {
       return;
     }
@@ -4706,15 +4548,17 @@ export default function App() {
         }
 
         const sourceItems = (entry.timelineItems?.length ? entry.timelineItems : entry.items) ?? [];
-        const targetIndex = sourceItems.findIndex((item, index) =>
-          itemId ? item.id === itemId : index === itemIndex,
-        );
+        const targetIndex = findEditedRowIndex(sourceItems, { itemId, itemIndex, itemIndexes });
 
         if (targetIndex < 0) {
           return entry;
         }
 
         const previousItem = sourceItems[targetIndex];
+        // The edited row stays on the date it recorded; today's preview quote doesn't belong on a
+        // past date.
+        const previousDate = readPortfolioSnapshotDateKey(previousItem);
+        const isPastRecord = Boolean(previousDate) && previousDate !== formatDateKey();
         const nextItem = createManualPortfolioItem(
           {
             ...row,
@@ -4723,16 +4567,16 @@ export default function App() {
               String(row?.accountName ?? '').trim() ||
               String(accountName ?? '').trim() ||
               resolveHoldingAccount(previousItem),
+            ...(previousDate ? { recordedAt: previousDate } : {}),
+            ...(isPastRecord ? { marketPrice: '', marketUpdatedAt: '' } : {}),
           },
           targetIndex,
         );
-        const nextItems = sourceItems.map((item, index) =>
-          index === targetIndex ? nextItem : item,
-        );
+        const nextItems = applyHoldingEdit(sourceItems, targetIndex, nextItem);
 
         return {
           ...entry,
-          items: collapsePortfolioItemsForDisplayShared(nextItems),
+          items: rebuildHoldings(nextItems, entry.items),
           timelineItems: nextItems,
           parserDiagnostics: {
             ...(entry.parserDiagnostics ?? {}),
@@ -4765,33 +4609,11 @@ export default function App() {
         }
 
         const sourceItems = (entry.timelineItems?.length ? entry.timelineItems : entry.items) ?? [];
-        const groupedIds = new Set(
-          (Array.isArray(itemIds) && itemIds.length ? itemIds : [itemId])
-            .map((id) => String(id ?? '').trim())
-            .filter(Boolean),
-        );
-        const groupedIndexes = new Set(
-          (Array.isArray(itemIndexes) && itemIndexes.length ? itemIndexes : [itemIndex])
-            .map((index) => Number(index))
-            .filter((index) => Number.isInteger(index) && index >= 0),
-        );
-        const nextItems = sourceItems.filter((item, index) => {
-          const sourceId = String(item?.id ?? '').trim();
-
-          if (sourceId && groupedIds.has(sourceId)) {
-            return false;
-          }
-
-          if (!groupedIds.size && groupedIndexes.has(index)) {
-            return false;
-          }
-
-          return true;
-        });
+        const nextItems = removeHoldingRows(sourceItems, { itemId, itemIds, itemIndex, itemIndexes });
 
         return {
           ...entry,
-          items: collapsePortfolioItemsForDisplayShared(nextItems),
+          items: rebuildHoldings(nextItems, entry.items),
           timelineItems: nextItems,
         };
       }),
@@ -5417,8 +5239,10 @@ export default function App() {
       createPortfolioHeatmap(deferredPortfolioTimelineItems, {
         weeks: 24,
         today: nowForDateBasis(dateBasis),
+        weightOf: (item) =>
+          resolveHoldingPosition(item, { baseCurrency: 'KRW', fxRates: displayFxRates }).buyAmount,
       }),
-    [deferredPortfolioTimelineItems, dateBasis],
+    [deferredPortfolioTimelineItems, dateBasis, displayFxRates],
   );
   const drawerHeatmap = useMemo(
     () =>
@@ -5853,6 +5677,7 @@ export default function App() {
                     svgRef={svgRef}
                     ariaLabel={text.atomAria}
                     maxLabelLength={atomLabelMaxLength}
+                    labelZoom={atomLabelZoom}
                     burstKey={refreshBurstKey}
                     onCenterClick={
                       hasPortfolioItems ? clearCenterSelection : triggerIntroCenterBurst

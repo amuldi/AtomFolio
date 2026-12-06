@@ -66,11 +66,33 @@ export function resolveHoldingGroupKey(item, index = 0) {
   return `row:${index}`;
 }
 
-export function buildGroupedHoldingItems(items) {
-  const sourceItems = Array.isArray(items) ? items : [];
+// `rows` is the recorded history (one row per holding per date), which is what editing and
+// removing act on. What a holding is worth *now* lives in the entry's `items`, so when those are
+// given each group shows the current holding while keeping the history row ids.
+export function buildGroupedHoldingItems(rows, currentItems = []) {
+  const sourceItems = Array.isArray(rows) ? rows : [];
+  const currentById = new Map();
+  const currentByKey = new Map();
+  (Array.isArray(currentItems) ? currentItems : []).forEach((item, index) => {
+    const id = String(item?.id ?? '').trim();
+    if (id) {
+      currentById.set(id, item);
+    }
+    currentByKey.set(resolveHoldingGroupKey(item, index), item);
+  });
+  const withCurrent = (group) => {
+    const current =
+      group.groupedSourceItemIds.map((id) => currentById.get(id)).find(Boolean) ??
+      currentByKey.get(group.holdingGroupKey);
+    if (!current) {
+      return group;
+    }
+    const { id, holdingGroupKey, groupedSourceItemIds, groupedSourceItemIndexes, groupedRowCount } = group;
+    return { ...current, id, holdingGroupKey, groupedSourceItemIds, groupedSourceItemIndexes, groupedRowCount };
+  };
 
   if (sourceItems.length <= 1) {
-    return sourceItems.map((item, index) => ({
+    return sourceItems.map((item, index) => withCurrent({
       ...item,
       holdingGroupKey: resolveHoldingGroupKey(item, index),
       groupedSourceItemIds: [String(item?.id ?? '').trim()].filter(Boolean),
@@ -101,13 +123,13 @@ export function buildGroupedHoldingItems(items) {
       .map((entry) => String(entry.item?.id ?? '').trim())
       .filter(Boolean);
 
-    return {
+    return withCurrent({
       ...representative,
       holdingGroupKey: key,
       groupedSourceItemIds,
       groupedSourceItemIndexes: group.map((entry) => entry.index),
       groupedRowCount: group.length,
-    };
+    });
   });
 }
 
