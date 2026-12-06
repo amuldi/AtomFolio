@@ -459,6 +459,58 @@ export function removeHoldingRows(rows, { itemId, itemIds, itemIndex, itemIndexe
   return rows.filter((row, index) => !positions.has(index) && !ids.has(String(row?.id ?? '').trim()));
 }
 
+const ACCOUNT_KEYS = ['accountType', 'accountName'];
+const ACCOUNT_FIELD_LABELS = ['포트폴리오 유형', '포트폴리오명', '계좌유형', '계좌명', 'accountType', 'accountName'];
+
+function withAccountName(row, accountName) {
+  const name = String(accountName ?? '').trim();
+  if (!name) {
+    return row;
+  }
+  const next = { ...row, accountName: name };
+  ACCOUNT_KEYS.forEach((key) => {
+    if (key in next) {
+      next[key] = name;
+    }
+  });
+  if (Array.isArray(row.fields)) {
+    const labels = ACCOUNT_FIELD_LABELS.map(normalizeDisplayKey);
+    next.fields = row.fields.map((field) =>
+      labels.includes(normalizeDisplayKey(field?.label)) ? { ...field, value: name } : field,
+    );
+  }
+  return next;
+}
+
+// Moving a holding takes every recorded row of it — its whole history, not just today's — out of
+// one portfolio and into another. A move built from "delete, then add one new row" lost all the
+// dated rows, and so the holding's return history.
+export function moveHoldingRows(sourceRows, targetRows, selector, targetAccountName) {
+  const remaining = removeHoldingRows(sourceRows, selector);
+  const moved = sourceRows.filter((row) => !remaining.includes(row));
+  const takenIds = new Set(targetRows.map((row) => String(row?.id ?? '').trim()).filter(Boolean));
+  const occupied = new Set(
+    targetRows.map((row, index) => `${resolveHoldingGroupKey(row, index)}|${readRowDate(row)}`),
+  );
+
+  const incoming = [];
+  moved.forEach((row, index) => {
+    // The same holding on the same date already in the target: keep what is there, not two rows.
+    if (occupied.has(`${resolveHoldingGroupKey(row, index)}|${readRowDate(row)}`)) {
+      return;
+    }
+    const placed = withAccountName(row, targetAccountName);
+    if (placed.id && takenIds.has(String(placed.id).trim())) {
+      const { id: _dropped, ...withoutId } = placed;
+      incoming.push(withoutId);
+      return;
+    }
+    incoming.push(placed);
+  });
+
+  return { sourceRows: remaining, targetRows: [...targetRows, ...incoming], movedCount: moved.length };
+}
+
 const NOT_A_SECURITY_PATTERN =
   /\b(commune|short story|novel|film|album|song|village|town|city|river|given name|family name|surname|disambiguation|genus|species|painting)\b|코뮌|소설|영화|음반|노래|마을|성씨|동음이의/i;
 

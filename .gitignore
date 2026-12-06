@@ -18,6 +18,8 @@ pydeps/
 IMG_0906.HEIC.png
 docs/internal/
 docs/proposal/AtomFolio+_Proposal.pdf
+/reports/
+/research_notes/
 .vercel
 
 # Local AI-agent tooling (Claude Code settings, auto-installed skill references from

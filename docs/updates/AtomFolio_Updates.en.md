@@ -16,8 +16,9 @@
 
 - Quotes and company lookups no longer change the history from your CSV. Editing and deleting a holding touch the right rows.
 - Fixed wrong company matches (Oracle, Gap, Target), the privacy policy text, and `npm run dev` reaching the production database.
+- "Move" to another portfolio now carries the holding's whole dated history.
 - Fixed the atom and panel at 390px, and Korean listings now get company financials from DART.
-- Details in the [bug log](AtomFolio_Bugs.en.md). Tests: 236 of 237 pass, 1 skipped. Pending PR merge and deploy.
+- Details in the [bug log](AtomFolio_Bugs.en.md). Tests: 238 of 239 pass, 1 skipped. PR #8 is merged and deployed; the "Move" fix is a follow-up PR.
 
 ## 2026-12-05 — Fixes for lost prices, a server crash and upload errors (PR #6)
 

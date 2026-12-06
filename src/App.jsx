@@ -30,6 +30,7 @@ import {
   carryOverLiveQuotes,
   findEditedRowIndex,
   mergeSecurityMetadataItems,
+  moveHoldingRows,
   removeHoldingRows,
   repairStoredRows,
   toRecordedSnapshot,
@@ -46,11 +47,8 @@ import { useViewportWidth } from './utils/useViewportWidth.js';
 import {
   normalizeDisplayKey,
   getItemFieldValue,
-  resolveHoldingName,
-  resolveHoldingTicker,
   resolveHoldingAccount,
   resolveHoldingAtomId,
-  resolveHoldingMetric,
 } from './utils/holdings.js';
 import {
   fetchLiveMarketData,
@@ -4621,42 +4619,53 @@ export default function App() {
     setActivePortfolioId(entryId);
   };
 
-  // "이동" in the command palette — there's no dedicated move operation in storage, but remove +
-  // append already fully round-trip a holding's data, so composing them here is the whole
-  // implementation; no new state-shape or persistence path needed. Defined here (after both
-  // pieces it composes) rather than up near the palette's other handlers so its useCallback deps
-  // don't reference consts that haven't been declared yet in source order.
-  const handleMoveHolding = useCallback(
-    ({ sourceEntryId, targetEntryId, item, itemId, itemIds, itemIndex, itemIndexes }) => {
-      if (!sourceEntryId || !targetEntryId || sourceEntryId === targetEntryId) {
-        return;
+  // "이동" in the command palette: the holding's whole recorded history moves to the other portfolio.
+  const handleMoveHolding = ({ sourceEntryId, targetEntryId, itemId, itemIds, itemIndex, itemIndexes }) => {
+    if (!sourceEntryId || !targetEntryId || sourceEntryId === targetEntryId) {
+      return;
+    }
+
+    noteInteraction();
+    clearPortfolioError();
+    offerUndo(language === 'en' ? 'Holding moved' : '종목 이동됨');
+
+    // One update for both portfolios, so the removal and the addition can't overwrite each other,
+    // and every dated row of the holding goes with it.
+    const rowsOf = (entry) => (entry.timelineItems?.length ? entry.timelineItems : entry.items) ?? [];
+    const current = portfolioEntriesRef.current ?? portfolioEntries;
+    const source = current.find((entry) => entry.id === sourceEntryId);
+    const target = current.find((entry) => entry.id === targetEntryId);
+    if (!source || !target) {
+      return;
+    }
+
+    const targetAccountName =
+      target.fileName?.replace(/\.csv$/i, '') ||
+      summarizePortfolioEntryAccounts(target, language).accountText ||
+      '';
+    const moved = moveHoldingRows(
+      rowsOf(source),
+      rowsOf(target),
+      { itemId, itemIds, itemIndex, itemIndexes },
+      targetAccountName,
+    );
+    if (!moved.movedCount) {
+      return;
+    }
+
+    const nextEntries = current.map((entry) => {
+      if (entry.id === sourceEntryId) {
+        return { ...entry, items: rebuildHoldings(moved.sourceRows, entry.items), timelineItems: moved.sourceRows };
       }
-      const targetEntry = portfolioEntries.find((entry) => entry.id === targetEntryId);
-      const row = {
-        stockName: resolveHoldingName(item),
-        ticker: resolveHoldingTicker(item),
-        buyPrice: resolveHoldingMetric(item, ['매수가', 'buyPrice', 'purchasePrice']),
-        shares: resolveHoldingMetric(item, ['보유수량', 'shares', 'quantity']),
-        returnRate:
-          String(item?.detail ?? item?.return ?? '').trim() ||
-          resolveHoldingMetric(item, ['수익률', 'return']),
-        assetClass: String(item?.assetClass ?? '').trim() || '주식',
-      };
-      handleRemovePortfolioHolding({
-        entryId: sourceEntryId,
-        itemId,
-        itemIds,
-        itemIndex,
-        itemIndexes,
-      });
-      handleAppendManualHoldings({
-        entryId: targetEntryId,
-        accountName: targetEntry?.fileName?.replace(/\.csv$/i, '') || '',
-        rows: [row],
-      });
-    },
-    [portfolioEntries, handleRemovePortfolioHolding, handleAppendManualHoldings],
-  );
+      if (entry.id === targetEntryId) {
+        return { ...entry, items: rebuildHoldings(moved.targetRows, entry.items), timelineItems: moved.targetRows };
+      }
+      return entry;
+    });
+    portfolioEntriesRef.current = nextEntries;
+    setPortfolioEntries(nextEntries);
+    void switchToPortfolio(targetEntryId);
+  };
 
   const hasPortfolio = portfolioEntries.length > 0;
   const hasPortfolioItems = portfolioItems.length > 0;
