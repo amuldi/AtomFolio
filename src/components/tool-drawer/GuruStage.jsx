@@ -25,7 +25,7 @@ const MAX_INERTIA = 3; // radians per second
 const CLICK_SLOP_PX = 6;
 const COMPARE_SCALE = 0.56;
 const COMPARE_SHIFT = 0.25; // fraction of the stage width each atom moves off center
-const BONDS_START_MS = 1150; // after both atoms have settled
+const BONDS_START_MS = 760; // after both atoms have settled
 
 function prefersReducedMotion() {
   return (
@@ -230,6 +230,17 @@ export function GuruStage({
 
   const guruBase = useMemo(() => buildAtoms(guruItems), [guruItems]);
   const myBase = useMemo(() => buildAtoms(myItems ?? []), [myItems]);
+  const guruAtomKey = tag?.title || guruItems.slice(0, 4).map((item) => item.id).join('|');
+  const prevGuruAtomKeyRef = useRef(guruAtomKey);
+  useEffect(() => {
+    if (prevGuruAtomKeyRef.current !== guruAtomKey) {
+      prevGuruAtomKeyRef.current = guruAtomKey;
+      if (!prefersReducedMotion()) {
+        spin.current.guru.y = 1.65;
+        spin.current.guru.x = 0.22;
+      }
+    }
+  }, [guruAtomKey]);
   const comparing = mode !== 'preview' && myBase.length > 0;
   if (comparing && compareStartRef.current == null) compareStartRef.current = performance.now();
   if (!comparing) compareStartRef.current = null;
@@ -408,19 +419,21 @@ export function GuruStage({
           className="guru-stage__layer is-guru"
           onPointerDown={(event) => beginDrag('guru', null, event)}
         >
-          <Sketch
-            atoms={guruAtoms}
-            side="guru"
-            pulse={pulse}
-            burstKey={burstKey}
-            ariaLabel={ariaLabel.guru}
-            onCenterClick={onCenterClick}
-            onAtomPointerDown={(atomId, event, keyboard) =>
-              beginDrag('guru', atomId, event, keyboard)
-            }
-            onAtomHover={handleHover}
-            onAtomLeave={handleLeave}
-          />
+          <div key={guruAtomKey} className="guru-stage__atom-enter">
+            <Sketch
+              atoms={guruAtoms}
+              side="guru"
+              pulse={pulse}
+              burstKey={burstKey}
+              ariaLabel={ariaLabel.guru}
+              onCenterClick={onCenterClick}
+              onAtomPointerDown={(atomId, event, keyboard) =>
+                beginDrag('guru', atomId, event, keyboard)
+              }
+              onAtomHover={handleHover}
+              onAtomLeave={handleLeave}
+            />
+          </div>
         </div>
         {comparing && captions ? (
           <>

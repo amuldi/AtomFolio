@@ -27,20 +27,18 @@
 // per-frame loop — true of both current consumers, not true in general.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const DEFAULT_DURATION_MS = 420;
-// Absolute peak angular velocity (radians/second) a transition spins at — NOT a multiplier on
-// AUTO_ROTATE_SPEED. AUTO_ROTATE_SPEED is tuned for a barely-perceptible ambient drift; even a
-// 3-4x multiplier on that over one ~420ms transition works out to a rotation too small to
-// register (the scale change reads clearly, the spin doesn't). This value is added on top of
-// idle rotation instead, sized against the transition's own duration — independent of whatever
-// AUTO_ROTATE_SPEED happens to be tuned to. For a cubic ease applied over durationMs, the swept
-// angle works out to peakAngularVelocity * durationMs / 4 (the ease curve's average is 1/4 of its
-// peak) — at 90 rad/s and the default 420ms duration that's ~9.4 rad, about 1.5 full turns per
-// dissolve or materialize. Measured directly (accumulating the actual per-frame angle applied in
-// the desktop widget's rotation rig over a live dissolve+materialize) rather than judged by eye,
-// since this environment's screen capture can't be trusted for that; landed in the middle of the
-// "roughly 1-2 revolutions per transition" target.
-const TRANSITION_PEAK_ANGULAR_VELOCITY = 90;
+const DEFAULT_DISSOLVE_DURATION_MS = 260;
+const DEFAULT_MATERIALIZE_DURATION_MS = 400;
+// Peak angular velocity (radians/second) during transition — tuned for silky 60fps optical flow
+// (~10.5°/frame max, sweeping roughly 65°–90° smoothly per half-transition without stroboscopic
+// aliasing or quaternion slerp reversals).
+const TRANSITION_PEAK_ANGULAR_VELOCITY = 11;
+// Clamp per-frame step so a brief main-thread/GC pause never teleports past the opening frames.
+const MAX_TRANSITION_FRAME_STEP_MS = 34;
+
+function easeInQuad(t) {
+  return t * t;
+}
 
 function easeInCubic(t) {
   return t * t * t;
@@ -51,6 +49,11 @@ function easeOutCubic(t) {
   return 1 - inverse * inverse * inverse;
 }
 
+function easeOutQuart(t) {
+  const inverse = 1 - t;
+  return 1 - inverse * inverse * inverse * inverse;
+}
+
 function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
@@ -58,66 +61,41 @@ function prefersReducedMotion() {
 /**
  * @returns {{
  *   scale: number,                        // 1 at rest; animates 1->0 dissolving, 0->1 materializing
+ *   opacity: number,                      // 1 at rest; paired smooth fade to prevent SVG subpixel crush
  *   phase: 'idle' | 'dissolving' | 'materializing',
- *   transitionAngularVelocityRef: {current: number}, // radians/second; see below for why a ref
+ *   transitionAngularVelocityRef: {current: number}, // radians/second; read directly in consumer rAF
  *   dissolve: () => Promise<void>,
  *   materialize: () => Promise<void>,
  *   advanceTransition: (now: number) => void, // call once per frame from the consumer's own rAF loop
  * }}
- *
- * scale/phase are plain useState — both callers already re-render on every animation frame for
- * their own rotation loop (App.jsx and atom-view.jsx each hold a `frameTime` state updated from
- * their rAF loop specifically so the SVG scene re-renders continuously), so piggybacking one more
- * state value on that existing cadence costs nothing extra.
- *
- * transitionAngularVelocity is a ref instead, because it has a different consumer: the *inside*
- * of that same long-lived rAF loop, which reads it every frame to spin the atom an extra
- * `delta * transitionAngularVelocityRef.current` radians, additively, on top of whatever idle
- * rotation it already applies. That effect has an empty dependency array (restarting the whole
- * rotation rig every time this value ticked would blow away in-flight rotation/spin state 60
- * times over one 420ms transition) — a captured useState value in that closure would just be
- * frozen at mount. A ref sidesteps that entirely: the rAF loop reads
- * transitionAngularVelocityRef.current fresh every frame, no re-subscription needed.
  */
 export function useAtomTransition({
-  durationMs = DEFAULT_DURATION_MS,
+  durationMs = null,
+  dissolveDurationMs = DEFAULT_DISSOLVE_DURATION_MS,
+  materializeDurationMs = DEFAULT_MATERIALIZE_DURATION_MS,
   peakAngularVelocity = TRANSITION_PEAK_ANGULAR_VELOCITY,
   onScale = null,
 } = {}) {
   const [scale, setScale] = useState(1);
+  const [opacity, setOpacity] = useState(1);
   const [phase, setPhase] = useState('idle');
   const transitionAngularVelocityRef = useRef(0);
   const onScaleRef = useRef(onScale);
   onScaleRef.current = onScale;
-  const applyScale = useCallback((nextScale) => {
+  const applyProgress = useCallback((nextScale, nextOpacity, nextPhase) => {
     if (onScaleRef.current) {
-      onScaleRef.current(nextScale);
+      onScaleRef.current(nextScale, nextOpacity, nextPhase);
       return;
     }
     setScale(nextScale);
+    setOpacity(nextOpacity);
   }, []);
-  // The in-flight transition's own state, separate from React state: which phase, when it
-  // started (filled in lazily on the first advanceTransition() call after it's requested, since
-  // that's the first point a real rAF timestamp is available — dissolve()/materialize() are
-  // called from ordinary event handlers, not from inside the rAF loop, so there's no timestamp to
-  // anchor "elapsed" against yet at request time), and the promise resolver to call once it's
-  // done. A ref because advanceTransition reads and mutates it every frame without needing a
-  // re-render of its own — scale/phase already trigger the re-render this data needs to show up
-  // in.
   const activeRef = useRef(null);
 
-  // Abandons whatever transition is in flight without resolving its promise — matches the
-  // original behavior of stop()-then-restart: callers only ever start a fresh dissolve/materialize
-  // once the previous one's promise already resolved, so an abandoned promise here never actually
-  // gets awaited by anything, and this doesn't visibly jump.
   const stop = useCallback(() => {
     activeRef.current = null;
   }, []);
 
-  // Unmounting mid-transition (widget closed via some other path, component swapped out) must not
-  // leave a dangling in-flight transition writing state into a gone component — advanceTransition
-  // simply won't be called anymore once the consumer's own rAF loop stops, but clearing this too
-  // is a cheap belt-and-suspenders against any straggler call.
   useEffect(() => stop, [stop]);
 
   const run = useCallback(
@@ -126,65 +104,91 @@ export function useAtomTransition({
         stop();
 
         if (prefersReducedMotion()) {
-          // Snap straight to the transition's end state — no in-between frames to skip through,
-          // no spin either.
+          const endValue = nextPhase === 'dissolving' ? 0 : 1;
           setPhase('idle');
-          applyScale(nextPhase === 'dissolving' ? 0 : 1);
+          applyProgress(endValue, endValue, 'idle');
           transitionAngularVelocityRef.current = 0;
           resolve();
           return;
         }
 
+        const phaseDurationMs =
+          durationMs ?? (nextPhase === 'dissolving' ? dissolveDurationMs : materializeDurationMs);
         setPhase(nextPhase);
-        // start stays null until the first advanceTransition(now) call anchors it — see the
-        // activeRef comment above.
-        activeRef.current = { phase: nextPhase, start: null, resolve };
+        if (nextPhase === 'materializing') {
+          applyProgress(0, 0, nextPhase);
+        } else {
+          applyProgress(1, 1, nextPhase);
+        }
+        activeRef.current = {
+          phase: nextPhase,
+          durationMs: Math.max(1, phaseDurationMs),
+          elapsed: 0,
+          lastNow: null,
+          resolve,
+        };
       }),
-    [applyScale, stop],
+    [applyProgress, dissolveDurationMs, durationMs, materializeDurationMs, stop],
   );
 
-  // The consumer calls this once per frame from inside its own rAF callback, passing that
-  // callback's own `now` timestamp straight through — this hook never schedules a frame itself.
-  // A no-op (cheap early return) whenever no transition is in flight, so consumers can call it
-  // unconditionally every frame without checking phase first.
   const advanceTransition = useCallback(
     (now) => {
       const active = activeRef.current;
       if (!active) {
         return;
       }
-      if (active.start == null) {
-        active.start = now;
+      if (active.lastNow == null) {
+        active.lastNow = now;
+      } else {
+        const step = Math.min(MAX_TRANSITION_FRAME_STEP_MS, Math.max(0, now - active.lastNow));
+        active.elapsed += step;
+        active.lastNow = now;
       }
 
-      const t = Math.min(1, (now - active.start) / durationMs);
-      const eased = active.phase === 'dissolving' ? easeInCubic(t) : easeOutCubic(t);
+      const t = Math.min(1, active.elapsed / active.durationMs);
 
       if (active.phase === 'dissolving') {
-        // Spins up from a standstill to peak as it shrinks away — eased *is* how far along that
-        // acceleration is, so it doubles directly as the velocity fraction.
-        applyScale(1 - eased);
-        transitionAngularVelocityRef.current = eased * peakAngularVelocity;
+        const easedScale = easeInCubic(t);
+        const nextScale = 1 - easedScale;
+        const nextOpacity = 1 - easeInQuad(Math.min(1, t * 1.15));
+        transitionAngularVelocityRef.current = easeInQuad(t) * peakAngularVelocity;
+        if (t >= 1) {
+          activeRef.current = null;
+          setPhase('idle');
+          transitionAngularVelocityRef.current = 0;
+          applyProgress(0, 0, 'idle');
+          active.resolve();
+          return;
+        }
+        applyProgress(nextScale, nextOpacity, 'dissolving');
       } else {
-        // Arrives already spinning at peak and decelerates to a standstill as it grows in — the
-        // mirror image of dissolve's ramp-up, so it's peak minus the same eased fraction rather
-        // than a separate curve.
-        applyScale(eased);
-        transitionAngularVelocityRef.current = (1 - eased) * peakAngularVelocity;
-      }
-
-      if (t >= 1) {
-        activeRef.current = null;
-        setPhase('idle');
-        transitionAngularVelocityRef.current = 0;
-        active.resolve();
+        const easedScale = easeOutQuart(t);
+        const nextOpacity = easeOutCubic(Math.min(1, t * 1.45));
+        transitionAngularVelocityRef.current = (1 - easedScale) * peakAngularVelocity;
+        if (t >= 1) {
+          activeRef.current = null;
+          setPhase('idle');
+          transitionAngularVelocityRef.current = 0;
+          applyProgress(1, 1, 'idle');
+          active.resolve();
+          return;
+        }
+        applyProgress(easedScale, nextOpacity, 'materializing');
       }
     },
-    [applyScale, durationMs, peakAngularVelocity],
+    [applyProgress, peakAngularVelocity],
   );
 
   const dissolve = useCallback(() => run('dissolving'), [run]);
   const materialize = useCallback(() => run('materializing'), [run]);
 
-  return { scale, phase, transitionAngularVelocityRef, dissolve, materialize, advanceTransition };
+  return {
+    scale,
+    opacity,
+    phase,
+    transitionAngularVelocityRef,
+    dissolve,
+    materialize,
+    advanceTransition,
+  };
 }

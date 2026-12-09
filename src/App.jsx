@@ -2331,11 +2331,16 @@ export default function App() {
   const targetTiltRef = useRef({ x: 0, y: 0 });
   const currentTiltRef = useRef({ x: 0, y: 0 });
   const materializeWrapperRef = useRef(null);
+  const isSwitchingPortfolioRef = useRef(false);
   const guruStageActiveRef = useRef(false);
-  // Drive --materialize directly on the DOM wrapper so dissolve/materialize runs at 60fps
-  // without re-rendering the root App tree on every animation frame.
-  const handleAtomTransitionScale = useCallback((nextScale) => {
-    materializeWrapperRef.current?.style.setProperty('--materialize', String(nextScale));
+  // Drive --materialize & --materialize-opacity directly on the DOM wrapper so
+  // dissolve/materialize runs on the GPU compositor at 60fps without re-rendering App.
+  const handleAtomTransitionScale = useCallback((nextScale, nextOpacity = 1, nextPhase = 'idle') => {
+    const el = materializeWrapperRef.current;
+    if (!el) return;
+    el.style.setProperty('--materialize', nextScale.toFixed(4));
+    el.style.setProperty('--materialize-opacity', nextOpacity.toFixed(4));
+    el.classList.toggle('is-transitioning', nextPhase !== 'idle' || nextOpacity < 0.999);
   }, []);
   const {
     phase: atomTransitionPhase,
@@ -2382,28 +2387,43 @@ export default function App() {
   // jarring, not as a deliberate transition.
   const switchToPortfolio = useCallback(
     async (entryId) => {
-      if (!entryId || entryId === activePortfolioId || atomTransitionPhase !== 'idle') {
+      if (
+        !entryId ||
+        entryId === activePortfolioId ||
+        atomTransitionPhase !== 'idle' ||
+        isSwitchingPortfolioRef.current
+      ) {
         return;
       }
-      // Compute the target portfolio's layout now, in parallel with the dissolve that's about to
-      // play, instead of leaving it for the swap-effect to compute at the dissolve->materialize
-      // handoff (previously the one moment this synchronous work could actually land as a felt
-      // hitch — right as the atom needs to start growing back in). ~420ms of dissolve is plenty
-      // of headroom for a layout pass over any realistic holdings count.
-      const targetEntry = portfolioEntriesRef.current.find((entry) => entry.id === entryId);
-      precomputedAtomLayoutRef.current = {
-        entryId,
-        atoms: generateAtomLayout(targetEntry?.items ?? [], {
-          resolveLabel: resolveAtomStockDisplayName,
-          weightFor: atomWeightFor,
-          sizeFor: atomSharesFor,
-          returnFor: atomReturnFor,
-          issueFor: atomIssueFor,
-        }).map(createAtomState),
-      };
-      await dissolveAtom();
-      setActivePortfolioId(entryId);
-      await materializeAtom();
+      isSwitchingPortfolioRef.current = true;
+      try {
+        // Compute the target portfolio's layout now, in parallel with the dissolve that's about to
+        // play, instead of leaving it for the swap-effect to compute at the handoff.
+        const targetEntry = portfolioEntriesRef.current.find((entry) => entry.id === entryId);
+        precomputedAtomLayoutRef.current = {
+          entryId,
+          atoms: generateAtomLayout(targetEntry?.items ?? [], {
+            resolveLabel: resolveAtomStockDisplayName,
+            weightFor: atomWeightFor,
+            sizeFor: atomSharesFor,
+            returnFor: atomReturnFor,
+            issueFor: atomIssueFor,
+          }).map(createAtomState),
+        };
+        // Clear residual drag inertia so the transition spin is clean and unidirectional.
+        rotationRef.current.spinVelocity = 0;
+        await dissolveAtom();
+        setActivePortfolioId(entryId);
+        // Wait two frames while the atom is invisible (opacity: 0) so React finishes mounting the
+        // new SVG nodes and updating atomsRef before materialize starts its timer — eliminates the
+        // midpoint hitch and any 1-frame flash of the outgoing portfolio.
+        await new Promise((resolve) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)),
+        );
+        await materializeAtom();
+      } finally {
+        isSwitchingPortfolioRef.current = false;
+      }
     },
     [activePortfolioId, atomTransitionPhase, dissolveAtom, materializeAtom],
   );
@@ -2968,6 +2988,7 @@ export default function App() {
     const autoRotateX = new THREE.Quaternion();
     const spinQuaternion = new THREE.Quaternion();
     const transitionSpinY = new THREE.Quaternion();
+    const transitionSpinX = new THREE.Quaternion();
     const yAxis = new THREE.Vector3(0, 1, 0);
     const xAxis = new THREE.Vector3(1, 0, 0);
 
@@ -3035,14 +3056,16 @@ export default function App() {
       // this frame's velocity rather than last frame's.
       advanceAtomTransition(now);
 
-      // Dissolve/materialize's own spin — added on top of (not multiplied into) idle rotation
-      // above, and applies regardless of the drag/reduced-motion gating on that idle rotation:
-      // this is a transition playing out on its own timeline, not ambient drift.
-      // useAtomTransition itself zeroes this out under prefers-reduced-motion, so there's no
-      // separate guard needed here for that.
-      if (atomTransitionAngularVelocityRef.current !== 0) {
-        transitionSpinY.setFromAxisAngle(yAxis, delta * atomTransitionAngularVelocityRef.current);
-        rotationRef.current.target.premultiply(transitionSpinY).normalize();
+      // Dissolve/materialize's own spin — applied directly to both target and current quaternions
+      // so slerp never lags behind or flips across 180° during fast transitions. A subtle X-axis
+      // pitch accompaniment (0.14x) adds natural 3D depth as the atom turns.
+      const isTransitionSpinning = atomTransitionAngularVelocityRef.current !== 0;
+      if (isTransitionSpinning) {
+        const spinStep = Math.min(delta, 0.034) * atomTransitionAngularVelocityRef.current;
+        transitionSpinY.setFromAxisAngle(yAxis, spinStep);
+        transitionSpinX.setFromAxisAngle(xAxis, spinStep * 0.14);
+        rotationRef.current.target.premultiply(transitionSpinY).premultiply(transitionSpinX).normalize();
+        rotationRef.current.current.premultiply(transitionSpinY).premultiply(transitionSpinX).normalize();
       }
 
       rotationRef.current.current.slerp(
@@ -3127,7 +3150,7 @@ export default function App() {
         sceneFrameIntervalFor(
           atomsRef.current.length,
           motionPreference.reduced,
-          isDraggingStructure || hasDragSpin,
+          isDraggingStructure || hasDragSpin || isTransitionSpinning,
         )
       ) {
         frameCommitRef.current = now;

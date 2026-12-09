@@ -6407,31 +6407,46 @@ html.guru-stage-dragging .guru-stage .node-hit {
   cursor: grab;
   touch-action: none;
   user-select: none;
+  will-change: transform, opacity;
   transition:
-    transform 1.25s cubic-bezier(0.65, 0, 0.25, 1),
-    opacity 0.9s ease,
-    filter 1s ease;
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* My atom drifts in from behind: small, blurred and faint, settling sharp next to theirs. */
+.guru-stage__atom-enter {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  animation: guru-atom-bloom 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes guru-atom-bloom {
+  from {
+    opacity: 0;
+    transform: scale3d(0.84, 0.84, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+/* My atom glides in cleanly from the left using GPU-composited transform + opacity only. */
 .guru-stage__layer.is-mine {
   opacity: 0;
-  filter: blur(10px);
-  transform: translateX(-25%) scale(0.3);
+  transform: translate3d(-25%, 0, 0) scale3d(0.42, 0.42, 1);
 }
 
 .guru-stage.is-compare .guru-stage__layer.is-mine {
   opacity: 1;
-  filter: blur(0);
-  transform: translateX(-25%) scale(0.56);
+  transform: translate3d(-25%, 0, 0) scale3d(0.56, 0.56, 1);
   transition:
-    transform 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.12s,
-    opacity 0.9s ease 0.12s,
-    filter 1.1s ease 0.12s;
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.06s,
+    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.06s;
 }
 
 .guru-stage.is-compare .guru-stage__layer.is-guru {
-  transform: translateX(25%) scale(0.56);
+  transform: translate3d(25%, 0, 0) scale3d(0.56, 0.56, 1);
 }
 
 .guru-stage__bonds {
@@ -6447,14 +6462,13 @@ html.guru-stage-dragging .guru-stage .node-hit {
   stroke-linecap: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: guru-stage-bond 0.85s cubic-bezier(0.3, 0.7, 0.2, 1) forwards;
-  animation-delay: calc(var(--i, 0) * 0.12s);
+  animation: guru-stage-bond 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 0.09s);
 }
 
 .guru-stage__bond-soft {
-  stroke: rgba(var(--atom-ink), 0.18);
-  stroke-width: 6;
-  filter: blur(2.5px);
+  stroke: rgba(var(--atom-ink), 0.14);
+  stroke-width: 5.5;
 }
 
 .guru-stage__bond-main {
@@ -6532,6 +6546,7 @@ html.guru-stage-dragging .guru-stage .node-hit {
 @media (prefers-reduced-motion: reduce) {
   .guru-stage,
   .guru-stage__layer,
+  .guru-stage__atom-enter,
   .guru-stage__bond path,
   .guru-stage__bond-end,
   .guru-stage__spark {
@@ -8117,9 +8132,17 @@ html.guru-stage-dragging .guru-stage .node-hit {
   height: 100%;
   /* --atom-size-boost: .stage-breath is 78% of the stage square, while the 유명인 stage draws its
      atom across the whole square. 1 / 0.78 brings my atom to exactly that size, so the two read
-     as the same atom; only the atom scales (the orbiting portfolio previews stay where they are). */
-  transform: scale(calc(var(--materialize, 1) * var(--atom-size-boost, 1.282)));
+     as the same atom; only the atom scales (the orbiting portfolio previews stay where they are).
+     Map --materialize (0..1) into a graceful 0.56..1.0 scale paired with --materialize-opacity so
+     SVG text never crushes down to subpixel jitter before disappearing. */
+  --materialize-visual-scale: calc((0.56 + var(--materialize, 1) * 0.44) * var(--atom-size-boost, 1.282));
+  transform: scale3d(var(--materialize-visual-scale), var(--materialize-visual-scale), 1);
+  opacity: var(--materialize-opacity, 1);
   transform-origin: 50% 50%;
+}
+
+.atom-materialize-wrapper.is-transitioning {
+  will-change: transform, opacity;
 }
 
 /* First-visit-only hint — same copy/timing as the desktop popover's atom hint
