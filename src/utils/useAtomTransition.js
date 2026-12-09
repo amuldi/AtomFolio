@@ -82,10 +82,20 @@ function prefersReducedMotion() {
 export function useAtomTransition({
   durationMs = DEFAULT_DURATION_MS,
   peakAngularVelocity = TRANSITION_PEAK_ANGULAR_VELOCITY,
+  onScale = null,
 } = {}) {
   const [scale, setScale] = useState(1);
   const [phase, setPhase] = useState('idle');
   const transitionAngularVelocityRef = useRef(0);
+  const onScaleRef = useRef(onScale);
+  onScaleRef.current = onScale;
+  const applyScale = useCallback((nextScale) => {
+    if (onScaleRef.current) {
+      onScaleRef.current(nextScale);
+      return;
+    }
+    setScale(nextScale);
+  }, []);
   // The in-flight transition's own state, separate from React state: which phase, when it
   // started (filled in lazily on the first advanceTransition() call after it's requested, since
   // that's the first point a real rAF timestamp is available — dissolve()/materialize() are
@@ -119,7 +129,7 @@ export function useAtomTransition({
           // Snap straight to the transition's end state — no in-between frames to skip through,
           // no spin either.
           setPhase('idle');
-          setScale(nextPhase === 'dissolving' ? 0 : 1);
+          applyScale(nextPhase === 'dissolving' ? 0 : 1);
           transitionAngularVelocityRef.current = 0;
           resolve();
           return;
@@ -130,7 +140,7 @@ export function useAtomTransition({
         // activeRef comment above.
         activeRef.current = { phase: nextPhase, start: null, resolve };
       }),
-    [stop],
+    [applyScale, stop],
   );
 
   // The consumer calls this once per frame from inside its own rAF callback, passing that
@@ -153,30 +163,24 @@ export function useAtomTransition({
       if (active.phase === 'dissolving') {
         // Spins up from a standstill to peak as it shrinks away — eased *is* how far along that
         // acceleration is, so it doubles directly as the velocity fraction.
-        setScale(1 - eased);
+        applyScale(1 - eased);
         transitionAngularVelocityRef.current = eased * peakAngularVelocity;
       } else {
         // Arrives already spinning at peak and decelerates to a standstill as it grows in — the
         // mirror image of dissolve's ramp-up, so it's peak minus the same eased fraction rather
         // than a separate curve.
-        setScale(eased);
+        applyScale(eased);
         transitionAngularVelocityRef.current = (1 - eased) * peakAngularVelocity;
       }
 
       if (t >= 1) {
         activeRef.current = null;
         setPhase('idle');
-        // Materialize's own formula already lands on exactly 0 here, but dissolve's does the
-        // opposite — it *ends* at full peak velocity (still spinning fastest right as it
-        // vanishes) and nothing else ever zeroes it back out. Left alone, the consuming rAF loop
-        // keeps applying that leftover peak spin to a scale-0/invisible atom forever (the loop
-        // itself has no idea the transition "finished", it just keeps reading whatever's in the
-        // ref) — wasted work on a hidden window, not merely a rounding nit.
         transitionAngularVelocityRef.current = 0;
         active.resolve();
       }
     },
-    [durationMs, peakAngularVelocity],
+    [applyScale, durationMs, peakAngularVelocity],
   );
 
   const dissolve = useCallback(() => run('dissolving'), [run]);

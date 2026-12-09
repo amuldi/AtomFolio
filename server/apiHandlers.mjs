@@ -618,11 +618,9 @@ export async function handleMarketNewsRequest({ method, query, clientKey, sendJs
     const liveItems = Array.isArray(payload?.items) ? payload.items : [];
     let allItems = liveItems;
 
-    // Archive every fresh (non-cached) fetch, and for the default feed append past articles from
-    // the archive so the panel isn't limited to whatever the providers return right now. Search
-    // results stay live-only: the archive has no full-text index, and a search is about relevance.
+    // Archive fresh fetches in the background so DB/file I/O never delays the response.
     if (!payload?.cache?.hit) {
-      await archiveNewsItems(liveItems, { language });
+      void archiveNewsItems(liveItems, { language }).catch(() => {});
     }
     if (isDefaultFeed && !payload.archiveOnly) {
       allItems = mergeLiveAndArchivedNews(liveItems, await readArchivedNews({ language }));
@@ -630,23 +628,21 @@ export async function handleMarketNewsRequest({ method, query, clientKey, sendJs
 
     const start = (page - 1) * pageSize;
     let pageItems = allItems.slice(start, start + pageSize);
-    // Archived articles saved before thumbnails were looked up (or whose lookup failed then) get
-    // another try for the page being served; whatever is found is written back to the archive.
+    // Tight deadline for archived thumbnail backfill so responses stay fast.
     if (pageItems.some((item) => !item.thumbnailUrl)) {
-      const filled = await enrichWithOgImages(pageItems);
+      const filled = await enrichWithOgImages(pageItems, { deadlineMs: 450 });
       const newlyFilled = filled.filter((item, index) => item.thumbnailUrl && !pageItems[index].thumbnailUrl);
       if (newlyFilled.length) {
-        await archiveNewsItems(newlyFilled, { language }).catch(() => {});
+        void archiveNewsItems(newlyFilled, { language }).catch(() => {});
       }
       pageItems = filled;
     }
 
     // Public headlines, so the CDN may answer the next visitor at once and refresh behind it.
-    // A cold fetch takes several seconds. Explicit refreshes and degraded results are not cached.
     const cacheHeaders =
       refreshKey || payload.stale
         ? undefined
-        : { 'Cache-Control': 'public, s-maxage=150, stale-while-revalidate=3600' };
+        : { 'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=600' };
 
     sendJson(
       200,

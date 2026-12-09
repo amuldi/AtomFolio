@@ -33,10 +33,13 @@ export const ASSET_PATTERNS = {
     `미국|united states|${word('us|usa|usd|nasdaq|nyse|qqq|spy|voo|vti|schd|soxx|aapl|msft')}`,
   ),
   tech: new RegExp(
-    `기술|테크|반도체|소프트웨어|technology|semiconductor|software|cloud|nasdaq|${word('ai|tech|qqq|soxx|smh|aapl|msft|nvda')}`,
+    `기술|테크|반도체|소프트웨어|나스닥|technology|semiconductor|software|cloud|nasdaq[\\s-]*100|${word('ai|tech|qqq|soxx|smh|aapl|msft|nvda')}`,
   ),
   goldCash: new RegExp(
     `(?<![가-힣])금(?![가-힣])|골드|현금|예수금|단기|원자재|money market|${word('gold|cash|deposit|iau|gld|sgov|bil')}`,
+  ),
+  bond: new RegExp(
+    `채권|국채|회사채|단기채|장기채|물가채|bond|treasury|fixed income|${word('tlt|ief|shy|bnd|agg|lqd|hyg|tip|vgsh|vgit|vglt|edv')}`,
   ),
   reit: /리츠|부동산|reit|real estate|property/,
   dividend: new RegExp(`배당|인컴|dividend|income|${word('schd|dgro|vym')}`),

@@ -1,7 +1,7 @@
 // The side drawer that holds every 'tool' (계좌/요약/모의/뉴스/설정 tabs) — the single
 // largest piece of what used to be App.jsx, split out on its own since nothing outside this
 // file renders any of it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatAllocationPercent, formatKoreanWonShort, textFor } from '../../utils/format.js';
 import { clamp } from '../../utils/math.js';
 import { convertCurrencyAmount, formatCurrencyAmount } from '../../utils/currency.js';
@@ -294,7 +294,7 @@ function excludedAtomReasonLabel(reason, language) {
   }
 }
 
-export function ToolSideDrawer({
+export const ToolSideDrawer = memo(function ToolSideDrawer({
   open,
   activeTool,
   onSelectTool,
@@ -2132,6 +2132,7 @@ export function ToolSideDrawer({
                     key={option.key}
                     type="button"
                     className={`group-dock__option tool-drawer__group-option${option.key === activeGroupKey ? ' is-active' : ''}`}
+                    aria-pressed={option.key === activeGroupKey}
                     onClick={() => {
                       onInteract?.();
                       onGroupChange(option.key);
@@ -2432,4 +2433,4 @@ export function ToolSideDrawer({
       </div>
     </aside>
   );
-}
+});

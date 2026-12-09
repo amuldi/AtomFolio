@@ -238,13 +238,27 @@ function textUnits(text) {
   return units;
 }
 
-// The stage is scaled down to fit a phone, which left names about 8px tall. There (zoom > 1) the
-// labels are drawn larger, and the corporate suffix goes so the name that remains still fits.
+// Trim repetitive fund/share-class boilerplate so long ETF names don't span half the atom stage
+// (the full official name stays intact in the hover and detail cards). On phones (zoom > 1),
+// corporate suffixes are also trimmed so the enlarged labels stay legible.
 function resolveLabelText(atom, maxLength, zoom) {
-  const label = String(atom.label ?? '');
-  const short =
-    zoom > 1 ? label.replace(/(\.com)?,?\s+(Inc\.?|Corporation|Corp\.?|Company|Platforms,? Inc\.?|Ltd\.?)$|\.com,? Inc\.?$/i, '') : label;
-  return truncateLabelText(short || label, maxLength);
+  const label = String(atom.label ?? '').trim();
+  let short = label
+    .replace(/\s+Index\s+Fund\s+ETF\s+Shares$/i, ' ETF')
+    .replace(/\s+Index\s+Fund\s+ETF$/i, ' ETF')
+    .replace(/\s+ETF\s+Shares$/i, ' ETF')
+    .replace(/\s+Exchange[\s-]+Traded\s+Fund$/i, ' ETF')
+    .replace(
+      /\s+(?:Class\s+[A-Z]\s+Common\s+Stock|Common\s+Stock|Ordinary\s+Shares|American\s+Depositary\s+Shares|Depositary\s+Shares)$/i,
+      '',
+    );
+  if (zoom > 1) {
+    short = short.replace(
+      /(\.com)?,?\s+(Inc\.?|Corporation|Corp\.?|Company|Platforms,? Inc\.?|Ltd\.?)$|\.com,? Inc\.?$/i,
+      '',
+    );
+  }
+  return truncateLabelText(short.trim() || label, maxLength);
 }
 
 // Bigger electrons get bigger handwriting, so the label hierarchy matches the size hierarchy.
@@ -546,6 +560,7 @@ export function AtomSketch({
   labelZoom = 1,
   highlightActive,
   burstKey = 0,
+  centerTitle = '',
   onCenterClick,
   onCenterPointerDown,
   onPointerDown,
@@ -610,10 +625,13 @@ export function AtomSketch({
         </radialGradient>
       </defs>
 
-      <g className="aura-layer" filter="url(#glow)">
+      {/* Apply SVG feGaussianBlur only to the tiny standalone center aura; rotating bond auras
+          skip the full-stage CPU blur pass so 60fps spin stays silky smooth on laptops. */}
+      <g className="aura-layer">
         {standalone ? (
           <g
             className="center-aura"
+            filter="url(#glow)"
             opacity={centerAuraOpacity}
             transform={`scale(${format(centerAuraScale)} ${format(
               0.95 + centerClickBurst * 0.08 + centerGlowDrift * 0.04 + centerBlinkWave * 0.02,
@@ -793,7 +811,9 @@ export function AtomSketch({
                 event.preventDefault();
                 onCenterClick?.();
               }}
-            />
+            >
+              {centerTitle ? <title>{centerTitle}</title> : null}
+            </circle>
           ) : null}
         </g>
 

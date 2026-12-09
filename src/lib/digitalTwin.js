@@ -199,6 +199,7 @@ const textOf = (position) => searchableText(position.item);
 const isUsAsset = (position) => matches('us', textOf(position));
 const isTechAsset = (position) => matches('tech', textOf(position));
 const isGoldCashAsset = (position) => matches('goldCash', textOf(position));
+const isBondAsset = (position) => matches('bond', textOf(position));
 const isReitAsset = (position) => matches('reit', textOf(position));
 const isDividendAsset = (position) => matches('dividend', textOf(position));
 const isHighRiskAsset = (position) => matches('highRisk', textOf(position));
@@ -214,7 +215,8 @@ function calculateRiskScore(positions, totalValue) {
   const usWeight = positions.reduce((sum, position) => sum + (isUsAsset(position) ? position.weight : 0), 0);
   const highRiskWeight = positions.reduce((sum, position) => sum + (isHighRiskAsset(position) ? position.weight : 0), 0);
   const defensiveWeight = positions.reduce(
-    (sum, position) => sum + (isGoldCashAsset(position) || isDividendAsset(position) ? position.weight : 0),
+    (sum, position) =>
+      sum + (isGoldCashAsset(position) || isBondAsset(position) || isDividendAsset(position) ? position.weight : 0),
     0,
   );
 
@@ -330,6 +332,7 @@ export function applyMarketScenario(twin, scenario = {}) {
   const usShock = parsePercent(scenario.usShock) ?? 0;
   const techShock = parsePercent(scenario.techShock) ?? 0;
   const goldCashShock = parsePercent(scenario.goldCashShock ?? scenario.goldShock) ?? 0;
+  const bondShock = parsePercent(scenario.bondShock) ?? 0;
   const reitShock = parsePercent(scenario.reitShock) ?? 0;
   const positions = (twin?.positions ?? []).map((position) => {
     let shock = globalShock;
@@ -344,6 +347,10 @@ export function applyMarketScenario(twin, scenario = {}) {
 
     if (isGoldCashAsset(position)) {
       shock += goldCashShock;
+    }
+
+    if (isBondAsset(position)) {
+      shock += bondShock;
     }
 
     if (isReitAsset(position)) {
@@ -384,7 +391,7 @@ export function applyMarketScenario(twin, scenario = {}) {
 
   return {
     type: 'marketScenario',
-    scenario: { globalShock, usShock, techShock, goldCashShock, reitShock },
+    scenario: { globalShock, usShock, techShock, goldCashShock, bondShock, reitShock },
     totalValue: twin.totalValue,
     projectedTotalValue,
     changeValue: projectedTotalValue - twin.totalValue,
@@ -507,23 +514,23 @@ export function projectFutureInvestment(twin, monthlyContribution = 0, months = 
 const STRESS_TEST_PRESETS = {
   tech_crash: {
     label: '기술주 급락',
-    scenario: { globalShock: -4, usShock: -4, techShock: -18, goldCashShock: 5, reitShock: -5 },
+    scenario: { globalShock: -4, usShock: -4, techShock: -18, goldCashShock: 5, bondShock: 10, reitShock: -5 },
   },
   rate_hike: {
     label: '금리 상승',
-    scenario: { globalShock: -3, usShock: -2, techShock: -8, goldCashShock: 2, reitShock: -9 },
+    scenario: { globalShock: -3, usShock: -2, techShock: -8, goldCashShock: 2, bondShock: -8, reitShock: -9 },
   },
   usd_krw_up: {
     label: '환율 급등',
-    scenario: { globalShock: -1, usShock: 6, techShock: 1, goldCashShock: 3, reitShock: -2 },
+    scenario: { globalShock: -1, usShock: 6, techShock: 1, goldCashShock: 3, bondShock: 0, reitShock: -2 },
   },
   global_recession: {
     label: '글로벌 경기침체',
-    scenario: { globalShock: -12, usShock: -4, techShock: -8, goldCashShock: 6, reitShock: -10 },
+    scenario: { globalShock: -12, usShock: -4, techShock: -8, goldCashShock: 6, bondShock: 18, reitShock: -10 },
   },
   defensive_market: {
     label: '방어장세',
-    scenario: { globalShock: -3, usShock: -2, techShock: -6, goldCashShock: 7, reitShock: 1 },
+    scenario: { globalShock: -3, usShock: -2, techShock: -6, goldCashShock: 7, bondShock: 8, reitShock: 1 },
   },
 };
 

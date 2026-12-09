@@ -41,6 +41,20 @@ test('short latin tokens must be whole words', () => {
   assert.ok(matches('tech', 'ai software'));
 });
 
+test('NASDAQ exchange listing alone does not classify bond ETFs as tech', () => {
+  const bondOnNasdaq = searchableText(
+    holding('iShares 20+ Year Treasury Bond ETF', {
+      assetClass: '채권 ETF',
+      currency: 'USD',
+      market: 'NASDAQ',
+    }),
+  );
+  assert.ok(matches('us', bondOnNasdaq));
+  assert.ok(!matches('tech', bondOnNasdaq));
+  assert.ok(matches('tech', 'invesco nasdaq-100 etf'));
+  assert.ok(matches('tech', 'tiger 미국나스닥100'));
+});
+
 test('buckets follow the same order everywhere', () => {
   assert.equal(classifyBucketFromText('reit 배당'), 'reit');
   assert.equal(classifyBucketFromText('gold 배당'), 'goldCash');
@@ -75,6 +89,29 @@ test('gold really is defensive', () => {
   const gold = result.positions.find((position) => position.label.includes('골드'));
   assert.equal(gold.scenarioShock, 0);
   assert.equal(result.defensiveAsset?.label, 'KODEX 골드선물');
+});
+
+test('bonds cushion tech crashes and drop in rate hikes', () => {
+  const twin = createPortfolioTwin(
+    [
+      holding('NVIDIA', { assetClass: '미국 주식', currency: 'USD', market: 'NASDAQ' }),
+      holding('iShares 20+ Year Treasury Bond ETF', {
+        assetClass: '채권 ETF',
+        currency: 'USD',
+        market: 'NASDAQ',
+      }),
+    ],
+    [],
+    { positionValues: [5000, 5000] },
+  );
+  const techCrash = runStressTest(twin, 'tech_crash');
+  const bondInCrash = techCrash.positions.find((position) => position.label.includes('Treasury'));
+  assert.ok(bondInCrash.scenarioShock > 0);
+  assert.equal(techCrash.defensiveAsset?.label, 'iShares 20+ Year Treasury Bond ETF');
+
+  const rateHike = runStressTest(twin, 'rate_hike');
+  const bondInHike = rateHike.positions.find((position) => position.label.includes('Treasury'));
+  assert.ok(bondInHike.scenarioShock <= -10);
 });
 
 test('heatmap averages percentages across holdings instead of adding them', async () => {

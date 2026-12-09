@@ -86,13 +86,22 @@ export function AtomDetailPanel({
       if (event.button !== 0 || event.target.closest('button, summary, details')) {
         return;
       }
+      const scrollHost = event.target.closest('.atom-detail-panel__body');
+      if (scrollHost) {
+        const scrollRect = scrollHost.getBoundingClientRect();
+        // Clicking the vertical scrollbar should scroll the card, not drag it.
+        if (event.clientX >= scrollRect.left + scrollHost.clientWidth) {
+          return;
+        }
+      }
+      const rect = panelRef.current?.getBoundingClientRect() ?? null;
       event.stopPropagation();
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
         origin: offset,
-        rect: panelRef.current?.getBoundingClientRect() ?? null,
+        rect,
       };
       event.currentTarget.setPointerCapture?.(event.pointerId);
       setDragging(true);
@@ -121,6 +130,7 @@ export function AtomDetailPanel({
 
   const endDrag = useCallback((event) => {
     if (dragRef.current?.pointerId === event.pointerId) {
+      event.stopPropagation();
       dragRef.current = null;
       setDragging(false);
     }
@@ -172,6 +182,7 @@ export function AtomDetailPanel({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onWheel={(event) => event.stopPropagation()}
     >
       <button
         type="button"
@@ -189,6 +200,7 @@ export function AtomDetailPanel({
         ) : null}
       </div>
 
+      <div className="atom-detail-panel__body">
       {returnValue || profitText || Number.isFinite(metrics?.profitAmount) ? (
         <div className="atom-detail-panel__hero">
           {returnValue ? (
@@ -271,6 +283,7 @@ export function AtomDetailPanel({
           </dl>
         </section>
       ) : null}
+      </div>
     </aside>
   );
 }

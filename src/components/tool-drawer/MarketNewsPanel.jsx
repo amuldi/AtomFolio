@@ -11,7 +11,7 @@ function newsSourceInitial(source) {
 }
 import { fetchMarketNews, formatNewsTime } from '../../lib/marketNews.js';
 
-const NEWS_AUTO_REFRESH_MS = 90 * 1000;
+const NEWS_AUTO_REFRESH_MS = 30 * 1000;
 
 // How long a freshly-arrived article keeps its "NEW" badge before it fades back to a normal row
 // — a UX timing choice, independent of the design system's 100-150ms Contextual Duration rule
@@ -27,7 +27,46 @@ const newsPanelCache = {
   submittedQuery: '',
   news: null,
   seenArticleIds: new Set(),
+  prefetchPromise: null,
 };
+
+// Warm the news cache quietly in the background after app boot so opening the 뉴스 tab renders
+// articles immediately instead of waiting on the first network round-trip.
+export function prefetchMarketNews(language = 'ko') {
+  if (
+    typeof window === 'undefined' ||
+    (newsPanelCache.news && newsPanelCache.language === language) ||
+    newsPanelCache.prefetchPromise
+  ) {
+    return;
+  }
+  const promise = fetchMarketNews({
+    query: '',
+    language,
+    mode: 'today',
+    page: 1,
+    pageSize: NEWS_PAGE_SIZE,
+  })
+    .then((payload) => {
+      if (!newsPanelCache.submittedQuery && payload?.items?.length) {
+        newsPanelCache.hasLoadedOnce = true;
+        newsPanelCache.language = language;
+        newsPanelCache.news = payload;
+        for (const article of payload.items) {
+          if (article.id) {
+            newsPanelCache.seenArticleIds.add(article.id);
+          }
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (newsPanelCache.prefetchPromise === promise) {
+        newsPanelCache.prefetchPromise = null;
+      }
+    });
+  newsPanelCache.prefetchPromise = promise;
+}
 
 export const MarketNewsPanel = memo(function MarketNewsPanel({ language, dateBasis }) {
   const requestIdRef = useRef(0);
@@ -179,20 +218,26 @@ export const MarketNewsPanel = memo(function MarketNewsPanel({ language, dateBas
     };
   }, [language, loadNews]);
 
-  // Auto-refresh: only while this panel is mounted (i.e. actually open — see ToolSideDrawer's
-  // resolvedTool.key === 'news' gate) and the tab is in the foreground. Background tabs pause
-  // entirely rather than firing polls that'll just be wasted work. Re-fetches whichever page is
-  // currently on screen — silent, so no refreshKey, so this reads the server's cached pool
-  // instead of re-triggering a full scrape every 90s.
+  // Real-time auto-refresh every 30s while visible, plus immediate silent catch-up when returning
+  // to the browser tab so breaking headlines arrive quickly without flashing a loading state.
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === 'visible') {
         void loadNews(submittedQuery, { silent: true, page: news?.page ?? 1 });
       }
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
 
     const intervalId = window.setInterval(tick, NEWS_AUTO_REFRESH_MS);
-    return () => window.clearInterval(intervalId);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [loadNews, submittedQuery, news?.page]);
 
   const handleSearch = useCallback(
@@ -270,14 +315,17 @@ export const MarketNewsPanel = memo(function MarketNewsPanel({ language, dateBas
       </form>
 
       <div className="tool-drawer__news-meta">
-        <span>{metaLabel}</span>
+        <span className="tool-drawer__news-source">
+          <i className="tool-drawer__news-live-dot" aria-hidden="true" />
+          {metaLabel}
+        </span>
         <em>
           {status === 'loading'
             ? language === 'en'
               ? 'updating'
               : '갱신 중'
             : news?.fetchedAt
-              ? formatNewsTime(news.fetchedAt, language, dateBasis)
+              ? `${language === 'en' ? 'Live' : '실시간'} · ${formatNewsTime(news.fetchedAt, language, dateBasis)}`
               : ''}
         </em>
       </div>

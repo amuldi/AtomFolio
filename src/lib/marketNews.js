@@ -232,15 +232,12 @@ async function fetchText(url, { signal, encoding = 'utf-8' } = {}) {
   }
 }
 
-const OG_IMAGE_TIMEOUT_MS = 2500;
-// Bounded independent of the total pool size (which can now run to TODAY_POOL_LIMIT=60 for
-// pagination) — only the first page's worth gets the synchronous per-article fetch, so growing
-// the pool for "more pages available" doesn't also grow the time the first response takes.
-const OG_IMAGE_ENRICH_LIMIT = 80;
-// Thumbnails are looked up 10 at a time and the response waits at most this long; lookups still
-// running keep filling THUMBNAIL_CACHE so the next request (or page) has them.
-const OG_IMAGE_CONCURRENCY = 10;
-const OG_IMAGE_DEADLINE_MS = 4500;
+const OG_IMAGE_TIMEOUT_MS = 1500;
+// Enrich only the first page's visible slice synchronously with a tight deadline so real-time
+// news returns sub-second; in-flight workers keep populating THUMBNAIL_CACHE in the background.
+const OG_IMAGE_ENRICH_LIMIT = 24;
+const OG_IMAGE_CONCURRENCY = 12;
+const OG_IMAGE_DEADLINE_MS = 900;
 const THUMBNAIL_CACHE_LIMIT = 800;
 const THUMBNAIL_CACHE = new Map();
 const OG_IMAGE_PATTERN =
@@ -401,9 +398,9 @@ function rememberThumbnail(link, value) {
 }
 
 // Also used by the news route for archived articles that were saved without a thumbnail.
-export async function enrichWithOgImages(items, { signal } = {}) {
-  // MSN lookups are one small JSON call each, so they go first; slow article pages (a 4 s
-  // timeout each) were filling the queue and MSN items never got their turn before the deadline.
+export async function enrichWithOgImages(items, { signal, deadlineMs = OG_IMAGE_DEADLINE_MS } = {}) {
+  // MSN lookups are one small JSON call each, so they go first; slow article pages
+  // were filling the queue and MSN items never got their turn before the deadline.
   const isMsn = (item) => /(^|\.)msn\.com$/i.test(safeHostname(unwrapArticleLink(item.link)));
   const pending = items.filter((item) => !item.thumbnailUrl && item.link && !THUMBNAIL_CACHE.has(item.link));
   const candidates = [...pending.filter(isMsn), ...pending.filter((item) => !isMsn(item))].slice(
@@ -431,7 +428,7 @@ export async function enrichWithOgImages(items, { signal } = {}) {
     await Promise.race([
       workers,
       new Promise((resolve) => {
-        deadlineTimer = setTimeout(resolve, OG_IMAGE_DEADLINE_MS);
+        deadlineTimer = setTimeout(resolve, deadlineMs);
       }),
     ]);
     clearTimeout(deadlineTimer);
@@ -984,33 +981,32 @@ async function fetchWorldMarketNews({ signal, cacheBust } = {}) {
 // backfill thumbnails for items that still don't have one (see enrichWithOgImages) before handing
 // the payload back to the server route / direct caller.
 export async function fetchMarketNewsFromProviders(options = {}) {
-  const payload = await fetchMarketNewsPayload(options);
+  const normalizedLanguage = normalizeLanguage(options.language);
+  const isDefaultTodayView =
+    normalizedLanguage === 'ko' && !normalizeQuery(options.query) && options.mode !== 'search';
+
+  // Fetch domestic and world feeds concurrently instead of waiting for domestic to finish first.
+  const [payload, worldItems] = await Promise.all([
+    fetchMarketNewsPayload(options),
+    isDefaultTodayView
+      ? fetchWorldMarketNews({
+          signal: options.signal,
+          cacheBust: options.refreshKey || Date.now(),
+        }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
 
   if (!payload?.items?.length) {
     return payload;
   }
 
-  const normalizedLanguage = normalizeLanguage(options.language);
-  const isDefaultTodayView =
-    normalizedLanguage === 'ko' && !normalizeQuery(options.query) && options.mode !== 'search';
   let items = payload.items;
   let source = payload.source;
 
-  if (isDefaultTodayView) {
-    try {
-      const worldItems = await fetchWorldMarketNews({
-        signal: options.signal,
-        cacheBust: options.refreshKey || Date.now(),
-      });
-
-      if (worldItems.length) {
-        items = uniqueNewsItems(sortByPublishedAtDesc([...items, ...worldItems]), WORLD_NEWS_COMBINED_LIMIT);
-        // The header used to say "네이버 증시뉴스" even when most rows came from Bing.
-        source = '국내·해외 증시뉴스';
-      }
-    } catch {
-      // Domestic-only is still a perfectly valid response — the foreign blend is best-effort.
-    }
+  if (isDefaultTodayView && worldItems.length) {
+    items = uniqueNewsItems(sortByPublishedAtDesc([...items, ...worldItems]), WORLD_NEWS_COMBINED_LIMIT);
+    // The header used to say "네이버 증시뉴스" even when most rows came from Bing.
+    source = '국내·해외 증시뉴스';
   }
 
   return {

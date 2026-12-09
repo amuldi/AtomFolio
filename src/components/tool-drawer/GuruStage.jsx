@@ -174,22 +174,33 @@ export function GuruStage({
     let raf = 0;
     let last = performance.now();
     let lastRectKey = '';
+    const frameEl = document.querySelector('.stage-frame');
+    const measureFrame = () => {
+      if (!frameEl) return;
+      const box = frameEl.getBoundingClientRect();
+      const key = `${Math.round(box.left)}|${Math.round(box.top)}|${Math.round(box.width)}`;
+      if (key !== lastRectKey) {
+        lastRectKey = key;
+        setRect({ left: box.left, top: box.top, size: box.width });
+      }
+    };
+    measureFrame();
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && frameEl ? new ResizeObserver(measureFrame) : null;
+    resizeObserver?.observe(frameEl);
+    window.addEventListener('resize', measureFrame);
+    frameEl?.addEventListener('transitionend', measureFrame);
     const yAxis = new THREE.Vector3(0, 1, 0);
     const xAxis = new THREE.Vector3(1, 0, 0);
     const turn = new THREE.Quaternion();
     const step = (now) => {
       const delta = Math.min(0.05, (now - last) / 1000);
       last = now;
-      timeRef.current = now;
-      const frameEl = document.querySelector('.stage-frame');
-      if (frameEl) {
-        const box = frameEl.getBoundingClientRect();
-        const key = `${Math.round(box.left)}|${Math.round(box.top)}|${Math.round(box.width)}`;
-        if (key !== lastRectKey) {
-          lastRectKey = key;
-          setRect({ left: box.left, top: box.top, size: box.width });
-        }
+      if (document.visibilityState === 'hidden') {
+        raf = requestAnimationFrame(step);
+        return;
       }
+      timeRef.current = now;
       const wobble = reduced ? 0 : Math.sin(now * 0.0001) * delta * 0.012;
       for (const [side, ref, direction] of [
         ['guru', guruRotation, 1],
@@ -209,7 +220,12 @@ export function GuruStage({
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', measureFrame);
+      frameEl?.removeEventListener('transitionend', measureFrame);
+    };
   }, []);
 
   const guruBase = useMemo(() => buildAtoms(guruItems), [guruItems]);

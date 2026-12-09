@@ -1,5 +1,6 @@
 import {
   memo,
+  startTransition,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -69,6 +70,7 @@ import {
 } from './utils/storage.js';
 import { formatKoreanWonShort, textFor } from './utils/format.js';
 import { ToolSideDrawer } from './components/tool-drawer/ToolSideDrawer.jsx';
+import { prefetchMarketNews } from './components/tool-drawer/MarketNewsPanel.jsx';
 import {
   DEFAULT_REBALANCE_TARGET_WEIGHTS,
   MAX_PORTFOLIOS,
@@ -163,8 +165,8 @@ const STORAGE_KEYS = {
 };
 const SHOOTING_STAR_INTERVAL_MS = 30000;
 const SHOOTING_STAR_CLEAR_BUFFER_MS = 420;
-const SCENE_FRAME_INTERVAL_MS = 1000 / 30;
-const LARGE_SCENE_FRAME_INTERVAL_MS = 1000 / 24;
+const SCENE_FRAME_INTERVAL_MS = 1000 / 60;
+const LARGE_SCENE_FRAME_INTERVAL_MS = 1000 / 60;
 const DRAG_SCENE_FRAME_INTERVAL_MS = 1000 / 60;
 const REDUCED_MOTION_FRAME_INTERVAL_MS = 1000 / 12;
 const LARGE_SCENE_ATOM_THRESHOLD = 12;
@@ -2047,6 +2049,7 @@ function SceneAtomLayer({
   maxLabelLength,
   labelZoom,
   burstKey,
+  centerTitle,
   onCenterClick,
   onPointerDown,
   onPointerEnter,
@@ -2115,6 +2118,7 @@ function SceneAtomLayer({
         labelZoom={labelZoom}
         highlightActive={highlightActive}
         burstKey={burstKey}
+        centerTitle={centerTitle}
         centerFocusActive={Boolean(selectedAtomId)}
         onCenterClick={onCenterClick}
         onPointerDown={onPointerDown}
@@ -2285,7 +2289,7 @@ export default function App() {
   // stage — see AtomLabel in components/atom/index.jsx for where this actually gets applied.
   // null = no truncation (the existing, unclamped desktop behavior).
   const windowWidth = useViewportWidth();
-  const atomLabelMaxLength = windowWidth < 560 ? 11 : windowWidth < 768 ? 20 : null;
+  const atomLabelMaxLength = windowWidth < 560 ? 11 : windowWidth < 768 ? 20 : 28;
   const atomLabelZoom = windowWidth < 560 ? 1.65 : 1;
   const atomsRef = useRef(
     generateAtomLayout([], { resolveLabel: resolveAtomStockDisplayName }).map(createAtomState),
@@ -2326,17 +2330,20 @@ export default function App() {
   const frameCommitRef = useRef(0);
   const targetTiltRef = useRef({ x: 0, y: 0 });
   const currentTiltRef = useRef({ x: 0, y: 0 });
-  // Dissolve/materialize when the main atom's own data changes (a user-initiated portfolio
-  // switch) — see switchToPortfolio below (which drives it) and the rAF loop further down (which
-  // reads transitionAngularVelocityRef every frame).
+  const materializeWrapperRef = useRef(null);
+  const guruStageActiveRef = useRef(false);
+  // Drive --materialize directly on the DOM wrapper so dissolve/materialize runs at 60fps
+  // without re-rendering the root App tree on every animation frame.
+  const handleAtomTransitionScale = useCallback((nextScale) => {
+    materializeWrapperRef.current?.style.setProperty('--materialize', String(nextScale));
+  }, []);
   const {
-    scale: atomTransitionScale,
     phase: atomTransitionPhase,
     transitionAngularVelocityRef: atomTransitionAngularVelocityRef,
     dissolve: dissolveAtom,
     materialize: materializeAtom,
     advanceTransition: advanceAtomTransition,
-  } = useAtomTransition();
+  } = useAtomTransition({ onScale: handleAtomTransitionScale });
   const pendingHoverInfoRef = useRef(null);
   const restoredPortfolioStateRef = useRef(null);
   const portfolioSyncTimerRef = useRef(0);
@@ -2419,6 +2426,9 @@ export default function App() {
   const [, setScoreDockSpawn] = useState(null);
   const [activeGroupKey, setActiveGroupKey] = useState(null);
   const [selectedAtomId, setSelectedAtomId] = useState(null);
+  const [groupAnchorAtomId, setGroupAnchorAtomId] = useState(null);
+  const activeGroupKeyRef = useRef(activeGroupKey);
+  activeGroupKeyRef.current = activeGroupKey;
   // Bumped by a center click with nothing selected: replays AtomSketch's refresh light burst.
   const [refreshBurstKey, setRefreshBurstKey] = useState(0);
   // First-visit-only hint on the atom stage — dismissed on first interaction or after a few
@@ -2570,13 +2580,15 @@ export default function App() {
   );
   const handleDrawerToolSelect = useCallback(
     (toolKey) => {
-      setActiveDrawerTool(toolKey);
-      setToolTrayOpen((currentOpen) => {
-        if (currentOpen && activeDrawerTool === toolKey) {
-          return false;
-        }
+      startTransition(() => {
+        setActiveDrawerTool(toolKey);
+        setToolTrayOpen((currentOpen) => {
+          if (currentOpen && activeDrawerTool === toolKey) {
+            return false;
+          }
 
-        return true;
+          return true;
+        });
       });
     },
     [activeDrawerTool],
@@ -2966,7 +2978,7 @@ export default function App() {
       const isDraggingStructure = Boolean(dragRef.current.atomId);
       const hasDragSpin = rotationRef.current.spinVelocity > 0.01;
 
-      if (!motionPreference.visible) {
+      if (!motionPreference.visible || guruStageActiveRef.current) {
         frameId = window.requestAnimationFrame(animate);
         return;
       }
@@ -3761,6 +3773,7 @@ export default function App() {
     pendingHoverInfoRef.current = null;
     document.body.style.cursor = '';
     setSelectedAtomId(null);
+    setGroupAnchorAtomId(null);
     setHoverInfo(null);
   }, [portfolioItems, activePortfolioId]);
 
@@ -3858,6 +3871,11 @@ export default function App() {
       setHoverInfo(null);
 
       if (!wasMoved) {
+        if (activeGroupKeyRef.current) {
+          setGroupAnchorAtomId(clickedAtomId);
+        } else {
+          setGroupAnchorAtomId(null);
+        }
         setSelectedAtomId((current) => (current === clickedAtomId ? null : clickedAtomId));
       }
     };
@@ -3981,7 +3999,11 @@ export default function App() {
 
     noteInteraction();
     setHoverInfo(null);
-    setActiveGroupKey(null);
+    if (activeGroupKeyRef.current) {
+      setGroupAnchorAtomId(atomId);
+    } else {
+      setGroupAnchorAtomId(null);
+    }
     setSelectedAtomId((current) => (current === atomId ? null : atomId));
   }, []);
 
@@ -4057,6 +4079,7 @@ export default function App() {
       clearPortfolioError();
       setSelectedAtomId(null);
       setActiveGroupKey(null);
+      setGroupAnchorAtomId(null);
       setShowGroupDock(true);
       setShowScoreDock(true);
       setGroupDockSpawn(null);
@@ -4199,6 +4222,7 @@ export default function App() {
       clearPortfolioError();
       setSelectedAtomId(null);
       setActiveGroupKey(null);
+      setGroupAnchorAtomId(null);
       setShowGroupDock(true);
       setShowScoreDock(true);
       setGroupDockSpawn(null);
@@ -4357,6 +4381,7 @@ export default function App() {
       setScoreDockSpawn(null);
       setActiveGroupKey(null);
       setSelectedAtomId(null);
+      setGroupAnchorAtomId(null);
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -5265,16 +5290,40 @@ export default function App() {
     [portfolioHeatmap, contributionPreview],
   );
   const selectedAtom = atomsRef.current.find((atom) => atom.id === selectedAtomId) ?? null;
+  const groupAnchorAtom =
+    selectedAtom ?? (atomsRef.current.find((atom) => atom.id === groupAnchorAtomId) ?? null);
   const activeGroupValue =
-    selectedAtom &&
+    groupAnchorAtom &&
     activeGroupKey &&
-    canHighlightGroupField(selectedAtom, activeGroupKey) &&
-    typeof selectedAtom[activeGroupKey] === 'string'
-      ? selectedAtom[activeGroupKey].trim()
+    canHighlightGroupField(groupAnchorAtom, activeGroupKey) &&
+    typeof groupAnchorAtom[activeGroupKey] === 'string'
+      ? groupAnchorAtom[activeGroupKey].trim()
       : '';
   const normalizedActiveGroupValue = normalizeDisplayKey(activeGroupValue);
-  const highlightActive = Boolean(selectedAtom && activeGroupKey && normalizedActiveGroupValue);
+  const highlightActive = Boolean(groupAnchorAtom && activeGroupKey && normalizedActiveGroupValue);
   const selectedAtomFocusActive = Boolean(selectedAtomId && !highlightActive);
+  const activeGroupLabel = activeGroupKey
+    ? (groupOptions.find((option) => option.key === activeGroupKey)?.label ?? '')
+    : '';
+  const activeGroupDisplayValue = activeGroupValue
+    ? translateDisplayValue(activeGroupValue, language)
+    : '';
+  const activeGroupMatchCount = highlightActive
+    ? atomsRef.current.filter(
+        (atom) =>
+          canHighlightGroupField(atom, activeGroupKey) &&
+          normalizeDisplayKey(atom[activeGroupKey]) === normalizedActiveGroupValue,
+      ).length
+    : 0;
+  const centerClearHint = activeGroupKey
+    ? language === 'en'
+      ? 'Click to clear filter'
+      : '클릭 · 필터 해제'
+    : language === 'en'
+      ? 'Click to clear selection'
+      : '클릭 · 선택 해제';
+  const centerRefreshHint =
+    language === 'en' ? 'Click nucleus to refresh prices' : '중앙 클릭 · 시세 새로고침';
   const portfolioScorecard = useMemo(() => {
     if (!hasPortfolio) {
       return null;
@@ -5293,14 +5342,15 @@ export default function App() {
       weightPreset: scoreWeightPreset,
     });
   }, [allPortfolioItems, language, scoreWeightPreset]);
-  const showCenterClearHit = Boolean(selectedAtomId || activeGroupKey);
+  const showCenterClearHit = Boolean(selectedAtomId || activeGroupKey || groupAnchorAtomId);
   // Center click: with something selected it clears the selection (as before); with nothing
   // selected it refreshes live prices, shown as light running out from the nucleus.
   const clearCenterSelection = () => {
     noteInteraction();
-    if (selectedAtomId || activeGroupKey) {
+    if (selectedAtomId || activeGroupKey || groupAnchorAtomId) {
       setSelectedAtomId(null);
       setActiveGroupKey(null);
+      setGroupAnchorAtomId(null);
       return;
     }
     setRefreshBurstKey((value) => value + 1);
@@ -5332,9 +5382,24 @@ export default function App() {
       if (atomId) {
         setSelectedAtomId(atomId);
         setActiveGroupKey(null);
+        setGroupAnchorAtomId(null);
       }
     },
     [activePortfolioId, switchToPortfolio],
+  );
+  const handleGroupChange = useCallback(
+    (groupKey) => {
+      if (activeGroupKey === groupKey) {
+        setActiveGroupKey(null);
+        setGroupAnchorAtomId(null);
+        return;
+      }
+      setActiveGroupKey(groupKey);
+      if (selectedAtomId) {
+        setGroupAnchorAtomId(selectedAtomId);
+      }
+    },
+    [activeGroupKey, selectedAtomId],
   );
   const triggerIntroCenterBurst = () => {
     noteInteraction();
@@ -5368,7 +5433,15 @@ export default function App() {
   const atoms = useMemo(() => atomsRef.current, [atomsVersion]);
   // While the 유명인 tab owns the stage, my own atom is hidden: its hover and detail cards must
   // not stay on screen (an open detail card used to linger next to the investor's atom).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      prefetchMarketNews(language);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [language]);
+
   const guruStageActive = toolTrayOpen && activeDrawerTool === 'gurus';
+  guruStageActiveRef.current = guruStageActive;
   useEffect(() => {
     if (guruStageActive) {
       setSelectedAtomId(null);
@@ -5554,6 +5627,30 @@ export default function App() {
           </span>
         </div>
       ) : null}
+      {hasPortfolioItems && activeGroupKey && !guruStageActive ? (
+        <div className="atom-filter-pill" role="status" aria-live="polite">
+          <span className="atom-filter-pill__dot" aria-hidden="true" />
+          {highlightActive ? (
+            <span>
+              {activeGroupLabel} · <strong>{activeGroupDisplayValue}</strong>
+              <em>
+                {language === 'en'
+                  ? `${activeGroupMatchCount} linked`
+                  : `${activeGroupMatchCount}종목 연결`}
+              </em>
+            </span>
+          ) : (
+            <span>
+              {activeGroupLabel}{' '}
+              <em>
+                {language === 'en'
+                  ? 'Click an electron to link'
+                  : '전자를 누르면 같은 그룹이 연결돼요'}
+              </em>
+            </span>
+          )}
+        </div>
+      ) : null}
       <button
         type="button"
         className="command-palette-hint"
@@ -5595,7 +5692,7 @@ export default function App() {
             onSelectTool={handleDrawerToolSelect}
             groupOptions={groupOptions}
             activeGroupKey={activeGroupKey}
-            onGroupChange={setActiveGroupKey}
+            onGroupChange={handleGroupChange}
             heatmap={drawerHeatmap}
             allocation={portfolioAllocation}
             analyticsSummary={portfolioAnalyticsSummary}
@@ -5667,8 +5764,8 @@ export default function App() {
                     below. --materialize defaults to 1 (full size) via the CSS custom property's
                     own fallback in App.css, so this wrapper is a no-op outside a transition. */}
                 <div
+                  ref={materializeWrapperRef}
                   className="atom-materialize-wrapper"
-                  style={{ '--materialize': atomTransitionScale }}
                 >
                   <SceneAtomLayer
                     frameStore={frameStoreRef.current}
@@ -5688,6 +5785,7 @@ export default function App() {
                     maxLabelLength={atomLabelMaxLength}
                     labelZoom={atomLabelZoom}
                     burstKey={refreshBurstKey}
+                    centerTitle={hasPortfolioItems ? centerRefreshHint : undefined}
                     onCenterClick={
                       hasPortfolioItems ? clearCenterSelection : triggerIntroCenterBurst
                     }
@@ -5754,12 +5852,17 @@ export default function App() {
                   className="center-clear-hit"
                   type="button"
                   aria-label={text.clearCenterAria}
+                  title={centerClearHint}
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     event.preventDefault();
                   }}
                   onClick={clearCenterSelection}
-                />
+                >
+                  <span className="center-clear-hit__cue" aria-hidden="true">
+                    {centerClearHint}
+                  </span>
+                </button>
               ) : null}
             </div>
           </div>
@@ -5788,6 +5891,9 @@ export default function App() {
           text={text}
           onClose={() => {
             noteInteraction();
+            if (activeGroupKey && selectedAtomId) {
+              setGroupAnchorAtomId(selectedAtomId);
+            }
             setSelectedAtomId(null);
           }}
         />
