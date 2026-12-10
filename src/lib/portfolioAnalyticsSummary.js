@@ -542,14 +542,31 @@ function assignPositionWeights(positions) {
   });
 }
 
-// Position weights for scoring: the same market-value (else cost, else stated, else equal) basis
-// the analytics summary uses, so the score and the "집중도" readout describe one portfolio.
-export function resolveHoldingWeights(items = [], { fxRates, baseCurrency = 'KRW' } = {}) {
+// Positions (value, cost, profit, return, weight) for scoring: the same market-value (else cost,
+// else stated, else equal) weight basis the analytics summary uses, so the score and the "집중도"
+// readout describe one portfolio.
+export function resolveHoldingPositions(items = [], { fxRates, baseCurrency = 'KRW' } = {}) {
   const sourceItems = Array.isArray(items) ? items : [];
   const rates = fxRates || buildFxRates();
   return assignPositionWeights(
     sourceItems.map((item, index) => resolvePosition(item, index, { fxRates: rates, baseCurrency })),
-  ).map((position) => position.weight);
+  );
+}
+
+export function resolveHoldingWeights(items = [], options = {}) {
+  return resolveHoldingPositions(items, options).map((position) => position.weight);
+}
+
+// Month-by-month snapshots of a dated history (market value, profit and holdings per month), for
+// return-series statistics such as volatility and drawdown.
+export function buildPortfolioProfitFlow(
+  timelineItems = [],
+  { fxRates, baseCurrency = 'KRW', period = 'month' } = {},
+) {
+  return createProfitFlow(timelineItems, period, {
+    fxRates: fxRates || buildFxRates(),
+    baseCurrency,
+  });
 }
 
 function groupByWeight(positions, key) {

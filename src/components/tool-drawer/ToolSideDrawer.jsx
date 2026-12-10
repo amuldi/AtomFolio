@@ -1112,6 +1112,7 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
         const entryScorecard = createPortfolioScorecard(entryItems, language, {
           weightPreset: scoreWeightPreset,
           fxRates,
+          timelineItems: entryTimelineItems,
         });
         const accountSummary = summarizePortfolioEntryAccounts(entry, language);
         const topHolding = entrySummary.concentration?.topHoldings?.[0] ?? null;
@@ -2243,7 +2244,11 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
                     aria-label={language === 'en' ? 'Score by investing style' : '투자 성향별 점수'}
                   >
                     {SCORE_STYLE_OPTIONS.map((option) => {
-                      const value = overallScoreFor((scorecard ?? overallScorecard).metrics, option.key);
+                      const value = overallScoreFor(
+                        (scorecard ?? overallScorecard).metrics,
+                        option.key,
+                        (scorecard ?? overallScorecard).unmeasured,
+                      );
                       return (
                         <button
                           key={option.key}
