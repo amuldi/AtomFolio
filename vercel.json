@@ -9,6 +9,30 @@
     { "path": "/api/market/news?language=ko&mode=today&_ts=cron", "schedule": "0 22 * * *" },
     { "path": "/api/market/news?language=en&mode=today&_ts=cron", "schedule": "30 22 * * *" }
   ],
+  "headers": [
+    {
+      "source": "/fonts/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://plausible.io; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://clerk-telemetry.com https://challenges.cloudflare.com https://plausible.io; frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/api/gurus/search", "destination": "/api/market/search?route=gurus-search" },
     { "source": "/api/gurus/profile", "destination": "/api/market/search?route=gurus-profile" },
@@ -18,7 +42,7 @@
       "destination": "/api/workspace/session"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/|fonts/|gurus/|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
   ]

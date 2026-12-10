@@ -146,7 +146,7 @@ export function AtomDetailPanel({
   const chips =
     chipsOverride ??
     [metrics?.region, metrics?.sector, metrics?.style, metrics?.risk].filter(
-      (value) => value && value !== '미분류' && value !== '-',
+      (value) => value && value !== '미분류' && value !== 'Unclassified' && value !== '-',
     );
   const cells =
     metricCells ??
@@ -229,7 +229,12 @@ export function AtomDetailPanel({
               </button>
             </>
           ) : (
-            <p className="atom-detail-panel__fix-note">{text?.holdingFixManual ?? '자동으로 맞출 값을 찾지 못했어요. 관리 탭에서 매수가와 수량을 직접 고쳐 주세요.'}</p>
+            <p className="atom-detail-panel__fix-note">
+              {text?.holdingFixManual ??
+                (en
+                  ? 'Could not infer a fix automatically. Edit buy price and shares in the Accounts tab.'
+                  : '자동으로 맞출 값을 찾지 못했어요. 관리 탭에서 매수가와 수량을 직접 고쳐 주세요.')}
+            </p>
           )}
         </div>
       ) : null}

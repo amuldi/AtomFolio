@@ -1,20 +1,102 @@
-import { LegalLayout } from './LegalLayout.jsx';
+import { LegalLayout, useLegalLanguage } from './LegalLayout.jsx';
 
 const SUPPORT_EMAIL = String(import.meta.env.VITE_ATOMFOLIO_SUPPORT_EMAIL ?? '').trim();
 
-// Starter draft, not a lawyer-reviewed final document — this used to show a visible "draft,
-// needs legal review" notice on the page itself; removed on request (the owner is taking on that
-// risk knowingly, not because the underlying gap actually closed — business-registration,
-// governing-law, and dispute-forum terms still aren't filled in anywhere below). If those get
-// filled in for real, this comment (and the "(초안)" in the updated= prop below) should come out
-// too.
 export function TermsOfService() {
+  const [language, setLanguage] = useLegalLanguage();
+  const en = language === 'en';
+
+  if (en) {
+    return (
+      <LegalLayout
+        title="Terms of Service"
+        updated="2026-12-10 (Draft)"
+        language={language}
+        onLanguageChange={setLanguage}
+      >
+        <h2>1. About the Service</h2>
+        <p>
+          AtomFolio (&quot;Service&quot;) is a personal portfolio dashboard that calculates and
+          visualizes investment holdings (symbols, buy prices, quantities, etc.) uploaded via CSV or
+          entered manually. You can use the Service in guest mode without signing in, or sign in to
+          link your workspaces to an account.
+        </p>
+
+        <h2>2. Not Investment Advice</h2>
+        <p>
+          All returns, allocations, portfolio scores, guru comparisons, and simulation outputs shown
+          by the Service are <strong>mechanical calculations based on data you provide</strong> and
+          public filings. AtomFolio is not a registered investment adviser, and nothing in the
+          Service constitutes investment advice or a recommendation to buy or sell any security. You
+          are solely responsible for your own investment decisions and outcomes.
+        </p>
+
+        <h2>3. Market Data Limitations</h2>
+        <p>
+          Live quotes, financials, filings, and news are sourced from external providers and may be
+          delayed, incomplete, or temporarily unavailable. If upstream providers fail, the Service
+          may display the most recent cached response. Always verify figures on your brokerage
+          platform before making trading decisions.
+        </p>
+
+        <h2>4. User Responsibilities</h2>
+        <ul>
+          <li>Do not upload data belonging to others in a way that harms or misleads anyone.</li>
+          <li>Do not share your guest workspace ID or account credentials with others.</li>
+          <li>
+            Do not disrupt normal operation of the Service (such as excessive automated requests).
+          </li>
+        </ul>
+
+        <h2>5. Data Storage &amp; Deletion</h2>
+        <p>
+          Portfolio data is stored in both your browser and our database even in guest mode. You can
+          delete portfolios directly inside the app.
+          {SUPPORT_EMAIL
+            ? ' To request full account and data deletion, use "Account & Data Deletion" in Settings.'
+            : ''}
+          {' '}See our <a href="/privacy">Privacy Policy</a> for details.
+        </p>
+
+        <h2>6. Limitation of Liability</h2>
+        <p>
+          The Service is provided &quot;as is&quot; without warranties of uninterrupted availability
+          or calculation accuracy. To the maximum extent permitted by law, liability for damages
+          arising from use or inability to use the Service is limited.
+        </p>
+
+        <h2>7. Changes to These Terms</h2>
+        <p>
+          We may update these Terms as the Service evolves and will update the &quot;Effective&quot;
+          date on this page. Material changes will be announced within the Service.
+        </p>
+
+        <h2>8. Contact</h2>
+        <p>
+          {SUPPORT_EMAIL ? (
+            <>
+              Questions about these Terms can be sent to{' '}
+              <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+            </>
+          ) : (
+            'A support contact address has not been configured yet.'
+          )}
+        </p>
+      </LegalLayout>
+    );
+  }
+
   return (
-    <LegalLayout title="이용약관" updated="2026-12-06 (초안)">
+    <LegalLayout
+      title="이용약관"
+      updated="2026-12-10 (초안)"
+      language={language}
+      onLanguageChange={setLanguage}
+    >
       <h2>1. 서비스 소개</h2>
       <p>
-        AtomFolio(이하 "서비스")는 이용자가 업로드하거나 직접 입력한 투자 데이터(보유 종목,
-        매수가, 수량 등)를 계산·시각화해서 보여주는 개인용 포트폴리오 대시보드입니다.
+        AtomFolio(이하 &quot;서비스&quot;)는 이용자가 업로드하거나 직접 입력한 투자 데이터(보유
+        종목, 매수가, 수량 등)를 계산·시각화해서 보여주는 개인용 포트폴리오 대시보드입니다.
         서비스는 로그인 없이 게스트로도 이용할 수 있으며, 로그인 시 데이터가 계정에 연결됩니다.
       </p>
 
@@ -55,14 +137,14 @@ export function TermsOfService() {
 
       <h2>6. 책임 제한</h2>
       <p>
-        서비스는 "있는 그대로" 제공되며, 계산 결과의 정확성이나 서비스의 무중단 운영을
+        서비스는 &quot;있는 그대로&quot; 제공되며, 계산 결과의 정확성이나 서비스의 무중단 운영을
         보장하지 않습니다. 서비스 이용 또는 이용 불가로 발생한 손해에 대해 법이 허용하는
         범위에서 책임을 제한합니다.
       </p>
 
       <h2>7. 약관의 변경</h2>
       <p>
-        서비스 개선에 따라 이 약관은 변경될 수 있으며, 변경 시 이 페이지의 "시행일"을
+        서비스 개선에 따라 이 약관은 변경될 수 있으며, 변경 시 이 페이지의 &quot;시행일&quot;을
         갱신합니다. 중대한 변경은 서비스 내에서 별도로 고지합니다.
       </p>
 

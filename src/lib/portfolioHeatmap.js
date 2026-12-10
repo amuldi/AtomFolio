@@ -423,6 +423,7 @@ function buildMonthLabels(gridStart, weeks) {
 
 export function createPortfolioHeatmap(items, options = {}) {
   const weeks = options.weeks ?? 18;
+  const language = options.language === 'en' ? 'en' : 'ko';
   const today = startOfDay(options.today ?? new Date());
   const entries = extractTimelineEntries(items, options.weightOf);
   const aggregate = new Map();
@@ -521,7 +522,10 @@ export function createPortfolioHeatmap(items, options = {}) {
             {
               code: 'mixed-return-and-pnl-values',
               severity: 'info',
-              message: '수익률과 절대 손익 값이 함께 감지되어 날짜별 합산 해석에 주의가 필요합니다.',
+              message:
+                language === 'en'
+                  ? 'Both percentage returns and absolute P&L values were detected; daily totals may mix units.'
+                  : '수익률과 절대 손익 값이 함께 감지되어 날짜별 합산 해석에 주의가 필요합니다.',
             },
           ]
         : [],

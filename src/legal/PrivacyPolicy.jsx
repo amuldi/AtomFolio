@@ -1,19 +1,125 @@
-import { LegalLayout } from './LegalLayout.jsx';
+import { LegalLayout, useLegalLanguage } from './LegalLayout.jsx';
 
 const SUPPORT_EMAIL = String(import.meta.env.VITE_ATOMFOLIO_SUPPORT_EMAIL ?? '').trim();
 
-// Starter draft, not a lawyer-reviewed final document — this used to show a visible "draft,
-// needs legal review" notice on the page itself; removed on request (the owner is taking on that
-// risk knowingly, not because the underlying gap actually closed — PIPA's 개인정보보호책임자
-// designation still isn't filled in anywhere below, since that depends on who's actually
-// operating the service). Content is grounded in what the codebase actually does today (Clerk
-// auth, Neon Postgres storage, guest localStorage workspaces, third-party market-data fetches)
-// rather than generic boilerplate — keep it that way if features change instead of letting this
-// drift out of sync, the same divergence bug the two copies of UI_TEXT had before this session
-// consolidated them.
 export function PrivacyPolicy() {
+  const [language, setLanguage] = useLegalLanguage();
+  const en = language === 'en';
+
+  if (en) {
+    return (
+      <LegalLayout
+        title="Privacy Policy"
+        updated="2026-12-10 (Draft)"
+        language={language}
+        onLanguageChange={setLanguage}
+      >
+        <h2>1. Information We Collect</h2>
+        <ul>
+          <li>
+            <strong>Account information</strong> — Information needed for sign-in, such as your
+            email address (processed by Clerk; passwords are never stored on AtomFolio servers).
+          </li>
+          <li>
+            <strong>Portfolio data</strong> — Holdings you upload via CSV or enter manually
+            (tickers, stock names, buy prices, share counts, account labels, and any additional
+            columns included in your CSV). Even when using guest mode, this data is sent to and
+            stored in our database as well as your browser. AtomFolio does not connect directly to
+            your brokerage login.
+          </li>
+          <li>
+            <strong>Guest identifier</strong> — A randomly generated workspace ID stored in your
+            browser when you are not signed in. It contains no personal name or contact details and
+            is used solely as a key to load your guest workspace.
+          </li>
+          <li>
+            <strong>Usage logs</strong> — Minimal operational request logs (such as rate limiting)
+            used to prevent errors and abuse.
+          </li>
+        </ul>
+
+        <h2>2. How We Use Information</h2>
+        <p>
+          We use your information only to calculate and visualize your portfolio, sync data across
+          devices, and protect the service from abuse. We do not build advertising profiles.
+        </p>
+
+        <h2>3. Third-Party Processors &amp; External Lookups</h2>
+        <ul>
+          <li>
+            <strong>Authentication</strong> — Clerk (account authentication)
+          </li>
+          <li>
+            <strong>Database</strong> — Neon (Postgres database hosting)
+          </li>
+          <li>
+            <strong>Hosting</strong> — Vercel (web app and serverless API hosting)
+          </li>
+          <li>
+            <strong>Quotes, news, filings &amp; security info</strong> — Fetched from external
+            providers (market quote/news/filing APIs, SEC EDGAR, OpenDART, Wikidata, Yahoo Finance,
+            etc.). Only tickers or security names are sent as lookup queries; your account details,
+            workspace ID, buy prices, and share quantities are never sent.
+          </li>
+        </ul>
+        <p>We do not sell or share your personal information with third parties beyond the above.</p>
+
+        <h2>4. Data Retention</h2>
+        <p>
+          Server-stored data for both guest and signed-in workspaces is retained until you delete it
+          or request deletion; it does not expire automatically. Deleting a portfolio in the app
+          removes that portfolio from the server, though import history metadata (file name, row
+          count, validation summary) may remain. Clearing browser storage only removes your local
+          copy and guest workspace ID—to delete server copies in guest mode, delete your portfolios
+          in the app before clearing browser data.
+        </p>
+
+        <h2>5. Your Rights</h2>
+        <p>
+          You can view, edit, and delete your portfolios directly in the app. Full account and
+          server-side data export or deletion requests are handled manually upon request.
+          {SUPPORT_EMAIL
+            ? ' While signed in, use "Account & Data Deletion" in Settings or contact us below.'
+            : ' A dedicated support contact email is being finalized.'}
+        </p>
+
+        <h2>6. Cookies &amp; Analytics</h2>
+        <p>
+          AtomFolio does not use advertising or cross-site tracking cookies. We may use
+          privacy-friendly, cookie-free analytics to measure aggregate page views without
+          identifying individual visitors. Web fonts are self-hosted and do not send visitor IP
+          addresses to external font CDNs.
+        </p>
+
+        <h2>7. Security</h2>
+        <p>
+          Traffic to the deployed service is encrypted via HTTPS, and desktop connection tokens are
+          stored only as cryptographic hashes rather than plaintext. However, no online service can
+          guarantee absolute security.
+        </p>
+
+        <h2>8. Contact</h2>
+        <p>
+          {SUPPORT_EMAIL ? (
+            <>
+              For privacy inquiries, contact{' '}
+              <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+            </>
+          ) : (
+            'A support contact address has not been configured yet.'
+          )}
+        </p>
+      </LegalLayout>
+    );
+  }
+
   return (
-    <LegalLayout title="개인정보처리방침" updated="2026-12-06 (초안)">
+    <LegalLayout
+      title="개인정보처리방침"
+      updated="2026-12-10 (초안)"
+      language={language}
+      onLanguageChange={setLanguage}
+    >
       <h2>1. 수집하는 정보</h2>
       <ul>
         <li>
@@ -85,7 +191,8 @@ export function PrivacyPolicy() {
       <p>
         서비스는 개인을 추적하는 광고성 쿠키를 사용하지 않습니다. 사용성 개선을 위해
         쿠키 없이 동작하는 분석 도구를 사용할 수 있으며, 이 도구는 페이지 조회수 등 집계된
-        정보만 수집하고 개인을 식별하지 않습니다.
+        정보만 수집하고 개인을 식별하지 않습니다. 웹 폰트는 자체 호스팅되어 외부 폰트 CDN으로
+        방문자 IP가 전달되지 않습니다.
       </p>
 
       <h2>7. 보안</h2>

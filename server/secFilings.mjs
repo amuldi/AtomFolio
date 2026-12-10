@@ -75,16 +75,99 @@ export function normalizeCik(value) {
 }
 
 // ── entity search ─────────────────────────────────────────────────────────────────────────────
+const INSTITUTION_NAME_PATTERN =
+  /\b(?:INC|CORP|CORPORATION|LLC|LP|L\.P\.|LTD|CO|COMPANY|CAPITAL|MANAGEMENT|PARTNERS|ADVISORS|ADVISERS|ASSET|FUND|FUNDS|HOLDINGS|TRUST|GROUP|INVESTMENT|INVESTMENTS|BANK|GLOBAL|FINANCIAL|VENTURES)\b/i;
+
+let curatedPeopleCache = null;
+function curatedSecPeople() {
+  if (curatedPeopleCache) return curatedPeopleCache;
+  try {
+    const directory = require('../src/data/guruDirectory.json');
+    curatedPeopleCache = (directory?.people ?? []).filter((entry) => entry?.cik);
+  } catch {
+    curatedPeopleCache = [];
+  }
+  return curatedPeopleCache;
+}
+
+export function matchCuratedSecEntities(query) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  if (needle.length < 2) return [];
+  const matches = [];
+  for (const entry of curatedSecPeople()) {
+    const cik = normalizeCik(entry.cik);
+    if (!cik) continue;
+    const fields = [
+      entry.person?.en,
+      entry.person?.ko,
+      entry.entity,
+      entry.id,
+      ...(Array.isArray(entry.aliases) ? entry.aliases : []),
+    ]
+      .filter(Boolean)
+      .map((value) => String(value).toLowerCase());
+    if (!fields.some((field) => field.includes(needle))) continue;
+    const displayName =
+      entry.entity && entry.person?.en && entry.entity.toLowerCase() !== entry.person.en.toLowerCase()
+        ? `${entry.entity} (${entry.person.en})`
+        : entry.entity || entry.person?.en || entry.person?.ko || '';
+    matches.push({
+      cik,
+      name: displayName,
+      tickers: String(entry.symbol ?? '').trim(),
+      curated: true,
+      curatedKind: entry.kind,
+    });
+  }
+  return matches;
+}
+
+export function rankSecSearchResults(query, rawHits = []) {
+  const curated = matchCuratedSecEntities(query);
+  const seen = new Set();
+  const ordered = [];
+
+  for (const entry of curated) {
+    if (!entry.cik || seen.has(entry.cik)) continue;
+    seen.add(entry.cik);
+    ordered.push(entry);
+  }
+
+  const needle = String(query ?? '').trim().toLowerCase();
+  const scored = rawHits
+    .filter((hit) => hit?.cik && !seen.has(hit.cik))
+    .map((hit, index) => {
+      const lowerName = String(hit.name ?? '').toLowerCase();
+      let score = 0;
+      if (hit.tickers) score += 40;
+      if (INSTITUTION_NAME_PATTERN.test(hit.name ?? '')) score += 25;
+      if (lowerName === needle) score += 20;
+      else if (lowerName.startsWith(needle)) score += 10;
+      return { hit, score, index };
+    })
+    .sort((left, right) => right.score - left.score || left.index - right.index);
+
+  for (const { hit } of scored) {
+    if (seen.has(hit.cik)) continue;
+    seen.add(hit.cik);
+    ordered.push(hit);
+    if (ordered.length >= 12) break;
+  }
+
+  return ordered.slice(0, 12);
+}
+
 export async function searchSecEntities(query) {
   const text = String(query ?? '').trim().slice(0, 80);
   if (text.length < 2) return [];
   return cached(`search:${text.toLowerCase()}`, 10 * 60_000, async () => {
     const data = await secGet(`https://efts.sec.gov/LATEST/search-index?keysTyped=${encodeURIComponent(text)}`);
-    return (data?.hits?.hits ?? []).slice(0, 12).map((hit) => ({
+    const rawHits = (data?.hits?.hits ?? []).slice(0, 20).map((hit) => ({
       cik: normalizeCik(hit._id),
       name: String(hit._source?.entity ?? '').trim(),
       tickers: String(hit._source?.tickers ?? '').trim(),
     }));
+    return rankSecSearchResults(text, rawHits);
   });
 }
 

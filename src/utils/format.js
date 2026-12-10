@@ -13,13 +13,30 @@ export function compactLabel(value, max = 18) {
   return `${text.slice(0, max - 1)}…`;
 }
 
-// 억/만 축약 — a raw 8-digit KRW figure (₩12,345,000) reliably wraps or overflows in any of the
-// narrow spaces this app shows money in (a digital-twin result card, the desktop atom widget's
-// readout, the menu-bar popover's summary page); this stays short enough not to. Clamped to >= 0
-// — callers that need a sign (a profit/loss delta, say) format that themselves and pass this only
-// the magnitude, same as formatSignedInvestmentMoney below already does.
-export function formatKoreanWonShort(value) {
+// Compact number formatter: 억/만 in Korean, K/M/B/T in English — keeps 8-digit figures from
+// wrapping in narrow cards while staying natural for international visitors.
+export function formatKoreanWonShort(value, language = 'ko') {
   const numeric = Math.max(0, Number(value ?? 0));
+
+  if (language === 'en') {
+    if (numeric >= 1e12) {
+      const amount = numeric / 1e12;
+      return `${amount >= 100 ? amount.toFixed(0) : amount.toFixed(1).replace(/\.0$/, '')}T`;
+    }
+    if (numeric >= 1e9) {
+      const amount = numeric / 1e9;
+      return `${amount >= 100 ? amount.toFixed(0) : amount.toFixed(1).replace(/\.0$/, '')}B`;
+    }
+    if (numeric >= 1e6) {
+      const amount = numeric / 1e6;
+      return `${amount >= 100 ? amount.toFixed(0) : amount.toFixed(1).replace(/\.0$/, '')}M`;
+    }
+    if (numeric >= 1e4) {
+      const amount = numeric / 1e3;
+      return `${amount >= 100 ? Math.round(amount).toLocaleString('en-US') : amount.toFixed(1).replace(/\.0$/, '')}K`;
+    }
+    return Math.round(numeric).toLocaleString('en-US');
+  }
 
   if (numeric >= 100000000) {
     const amount = numeric / 100000000;
@@ -34,6 +51,23 @@ export function formatKoreanWonShort(value) {
   }
 
   return Math.round(numeric).toLocaleString('ko-KR');
+}
+
+export function formatCompactCurrency(value, currency = 'KRW', language = 'ko') {
+  const numeric = Number(value ?? 0);
+  if (!Number.isFinite(numeric)) {
+    return '-';
+  }
+  const abs = Math.abs(numeric);
+  const sign = numeric < 0 ? '-' : '';
+  if (currency === 'USD') {
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(abs >= 1e11 ? 0 : 1).replace(/\.0$/, '')}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(abs >= 1e8 ? 0 : 1).replace(/\.0$/, '')}M`;
+    if (abs >= 1e4) return `${sign}$${(abs / 1e3).toFixed(abs >= 1e5 ? 0 : 1).replace(/\.0$/, '')}K`;
+    const digits = abs < 100 && !Number.isInteger(abs) ? 2 : 0;
+    return `${sign}$${abs.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  }
+  return `${sign}₩${formatKoreanWonShort(abs, language)}`;
 }
 
 export function formatHeatmapValue(value, mode) {

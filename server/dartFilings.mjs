@@ -73,16 +73,22 @@ export function findKoreanCompany(corpCode) {
 }
 
 const STATEMENT_ACCOUNTS = [
-  { key: 'revenue', label: '매출', names: ['매출액', '수익(매출액)', '영업수익'] },
-  { key: 'operatingIncome', label: '영업이익', names: ['영업이익', '영업이익(손실)'] },
-  { key: 'netIncome', label: '순이익', names: ['당기순이익', '당기순이익(손실)'] },
-  { key: 'assets', label: '총자산', names: ['자산총계'] },
-  { key: 'liabilities', label: '총부채', names: ['부채총계'] },
-  { key: 'equity', label: '자본총계', names: ['자본총계'] },
+  { key: 'revenue', labelKo: '매출', labelEn: 'Revenue', names: ['매출액', '수익(매출액)', '영업수익'] },
+  { key: 'operatingIncome', labelKo: '영업이익', labelEn: 'Operating Income', names: ['영업이익', '영업이익(손실)'] },
+  { key: 'netIncome', labelKo: '순이익', labelEn: 'Net Income', names: ['당기순이익', '당기순이익(손실)'] },
+  { key: 'assets', labelKo: '총자산', labelEn: 'Total Assets', names: ['자산총계'] },
+  { key: 'liabilities', labelKo: '총부채', labelEn: 'Total Liabilities', names: ['부채총계'] },
+  { key: 'equity', labelKo: '자본총계', labelEn: 'Total Equity', names: ['자본총계'] },
 ];
 
-function formatWon(value) {
+function formatWon(value, language = 'ko') {
   const size = Math.abs(value);
+  if (language === 'en') {
+    if (size >= 1e12) return `₩${(value / 1e12).toLocaleString('en-US', { maximumFractionDigits: 1 })}T`;
+    if (size >= 1e9) return `₩${(value / 1e9).toLocaleString('en-US', { maximumFractionDigits: 1 })}B`;
+    if (size >= 1e6) return `₩${(value / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M`;
+    return `₩${value.toLocaleString('en-US')}`;
+  }
   if (size >= 1e12) return `₩${(value / 1e12).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}조`;
   if (size >= 1e8) return `₩${Math.round(value / 1e8).toLocaleString('ko-KR')}억`;
   return `₩${value.toLocaleString('ko-KR')}`;
@@ -90,12 +96,13 @@ function formatWon(value) {
 
 // Key accounts of the latest annual report, in the shape the company financials card reads.
 // `symbol` is a listing code such as 005930 or 005930.KS; anything else returns null.
-export async function fetchKoreanFinancials(symbol) {
+export async function fetchKoreanFinancials(symbol, { language = 'ko' } = {}) {
+  const lang = language === 'en' ? 'en' : 'ko';
   const stockCode = String(symbol ?? '').trim().toUpperCase().match(/^(\d[0-9A-Z]{5})(\.(KS|KQ))?$/)?.[1];
   const corp = stockCode ? corps().find((candidate) => candidate.s === stockCode) : null;
   if (!corp) return null;
 
-  return cached(`dart-financials:${corp.c}`, 60 * 60_000, async () => {
+  return cached(`dart-financials:${corp.c}:${lang}`, 60 * 60_000, async () => {
     const thisYear = new Date().getFullYear();
     for (const year of [thisYear - 1, thisYear - 2]) {
       const rows = await dartGet('fnlttSinglAcnt', { corp_code: corp.c, bsns_year: String(year), reprt_code: '11011' });
@@ -103,21 +110,45 @@ export async function fetchKoreanFinancials(symbol) {
       // Consolidated statements when the company files them.
       const basis = rows.some((row) => row.fs_div === 'CFS') ? 'CFS' : 'OFS';
       const sourceUrl = `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${rows[0].rcept_no}`;
-      const metrics = STATEMENT_ACCOUNTS.flatMap(({ key, label, names }) => {
+      const metrics = STATEMENT_ACCOUNTS.flatMap(({ key, labelKo, labelEn, names }) => {
         const row = rows.find((candidate) => candidate.fs_div === basis && names.includes(String(candidate.account_nm).trim()));
         const value = toNumber(row?.thstrm_amount || NaN);
         if (value === null) return [];
-        return [{ key, label, value, displayValue: formatWon(value), currency: 'KRW', unit: 'KRW', period: `${year} 사업보고서`, periodEnd: `${year}-12-31`, filedAt: '', source: 'DART', sourceUrl }];
+        return [{
+          key,
+          label: lang === 'en' ? labelEn : labelKo,
+          value,
+          displayValue: formatWon(value, lang),
+          currency: 'KRW',
+          unit: 'KRW',
+          period: lang === 'en' ? `${year} Annual Report` : `${year} 사업보고서`,
+          periodEnd: `${year}-12-31`,
+          filedAt: '',
+          source: 'DART',
+          sourceUrl,
+        }];
       });
       if (!metrics.length) continue;
       return {
         symbol: String(symbol).trim().toUpperCase(),
-        name: corp.n,
+        name: lang === 'en' && corp.e ? corp.e : corp.n,
         updatedAt: Date.now(),
         status: 'ok',
         source: 'DART',
         sourceUrls: [{ label: 'DART', url: sourceUrl }],
-        sections: [{ key: 'dart-statements', title: basis === 'CFS' ? '최근 공시 재무 (연결)' : '최근 공시 재무 (별도)', source: 'DART', metrics }],
+        sections: [{
+          key: 'dart-statements',
+          title:
+            lang === 'en'
+              ? basis === 'CFS'
+                ? 'Latest Filings (Consolidated)'
+                : 'Latest Filings (Separate)'
+              : basis === 'CFS'
+                ? '최근 공시 재무 (연결)'
+                : '최근 공시 재무 (별도)',
+          source: 'DART',
+          metrics,
+        }],
         warnings: [],
       };
     }

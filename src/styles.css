@@ -1,3 +1,35 @@
+/* Self-hosted Hangul handwriting face (scoped to Hangul unicode-range so English/Latin users
+   keep crisp Latin handwriting fonts without downloading Korean font bytes or hitting Google CDN). */
+@font-face {
+  font-family: 'Gaegu';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/gaegu-korean-400.woff2') format('woff2');
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+
+@font-face {
+  font-family: 'Gaegu';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/gaegu-korean-700.woff2') format('woff2');
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 :root {
   /* Dark is the only mode this app renders — no light/dark toggle, no prefers-color-scheme
      branching. Native form controls/scrollbars stay forced dark to match. */
@@ -2570,7 +2602,8 @@ body::after {
 .settings-panel__options {
   display: inline-flex;
   flex: none;
-  width: 8.6rem;
+  min-width: 8.6rem;
+  width: auto;
   max-width: 100%;
   border: 1px solid rgba(var(--frame-hairline), 0.16);
   border-radius: 7px;
@@ -3653,6 +3686,8 @@ body::after {
   max-width: none;
   max-height: none;
   overflow: visible;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   border: none;
   border-radius: 0;
   background:
@@ -3698,6 +3733,8 @@ body::after {
   max-height: none;
   padding: 0.92rem 1rem 1.1rem;
   overflow: auto;
+  container-type: inline-size;
+  container-name: drawer;
   scrollbar-width: thin;
   scrollbar-color: rgba(var(--frame-white), 0.18) transparent;
   animation: drawerTabIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -4718,7 +4755,8 @@ body::after {
 }
 
 .tool-drawer__account-review li {
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .tool-drawer__account-main {
@@ -5539,7 +5577,8 @@ body::after {
   font-family: var(--ui-font);
   font-size: 0.66rem;
   line-height: 1.46;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .tool-drawer__report-lines ul {
@@ -5654,11 +5693,13 @@ body::after {
 
 .guru-panel__filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
 }
 
 .guru-panel__filters button,
 .guru-panel__more {
+  flex: 0 0 auto;
   padding: 0.24rem 0.7rem;
   border: 1px solid rgba(var(--frame-hairline), 0.14);
   border-radius: 999px;
@@ -5667,6 +5708,7 @@ body::after {
   font-family: var(--ui-font);
   font-size: 0.62rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background 0.2s ease,
@@ -5982,7 +6024,8 @@ body::after {
   color: rgba(var(--frame-ink-a), 0.88);
   font-size: 0.68rem;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .guru-compare__insights li::before {
@@ -7594,7 +7637,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
   font-weight: 470;
   line-height: 1.32;
   letter-spacing: -0.01em;
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .atom-detail-panel {
@@ -7771,7 +7815,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
   font-weight: 470;
   line-height: 1.32;
   letter-spacing: -0.01em;
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .score-chart-wrap {
@@ -10583,7 +10628,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
   color: rgba(var(--frame-ink-a), 0.72);
   font-size: 0.64rem;
   line-height: 1.55;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .guru-live p.guru-live__key {
@@ -10841,7 +10887,7 @@ html.guru-stage-dragging .guru-stage .node-hit {
 
 .guru-summary__list li {
   display: grid;
-  grid-template-columns: 3.1rem minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 0.55rem;
   align-items: start;
   padding: 0.5rem 0.6rem;
@@ -10865,7 +10911,8 @@ html.guru-stage-dragging .guru-stage .node-hit {
   color: rgba(var(--frame-ink-a), 0.86);
   font-size: 0.66rem;
   line-height: 1.6;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   word-break: keep-all;
 }
 
@@ -11837,4 +11884,356 @@ html.guru-stage-dragging .guru-stage .node-hit {
   .twin-result-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ── Quick language toggle on left rail & Guru filing-date badge ─────────────────────────── */
+.tool-drawer__lang-switch {
+  appearance: none;
+  justify-self: center;
+  margin-top: 0.38rem;
+  margin-bottom: 0.45rem;
+  padding: 0.28rem 0.5rem;
+  min-width: 2.3rem;
+  border: 1px solid rgba(var(--frame-hairline), 0.16);
+  border-radius: 999px;
+  background: rgba(var(--frame-ink-a), 0.04);
+  color: rgba(var(--frame-ink-c), 0.72);
+  font-family: var(--ui-font);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.tool-drawer__lang-switch:hover,
+.tool-drawer__lang-switch:focus-visible {
+  outline: none;
+  border-color: rgba(var(--frame-ink-a), 0.42);
+  background: rgba(var(--frame-ink-a), 0.12);
+  color: rgba(var(--frame-ink-a), 0.96);
+}
+
+.guru-panel__profile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.34rem 0.5rem;
+  margin-top: 0.14rem;
+}
+
+.guru-panel__asof {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.44rem;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--frame-hairline), 0.14);
+  background: rgba(var(--frame-ink-a), 0.05);
+  color: rgba(var(--frame-ink-c), 0.68);
+  font-family: var(--ui-font);
+  font-size: 0.56rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* ── Resizable sidebar: keep words intact across any dragged width ───────────────────────── */
+.tool-drawer__panel button,
+.tool-drawer__panel .twin-chip,
+.tool-drawer__panel .twin-action,
+.tool-drawer__panel .tool-drawer__small-action,
+.tool-drawer__panel .tool-drawer__account-upload,
+.tool-drawer__panel .tool-drawer__holding-edit,
+.tool-drawer__panel .tool-drawer__holding-remove,
+.tool-drawer__panel .tool-drawer__score-mode,
+.tool-drawer__panel .tool-drawer__group-option,
+.tool-drawer__panel .guru-panel__compare {
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+.tool-drawer__account-upload,
+.tool-drawer__small-action,
+.tool-drawer__holding-edit,
+.tool-drawer__holding-remove,
+.tool-drawer__score-mode,
+.tool-drawer__group-option,
+.guru-panel__compare,
+.twin-action,
+.twin-chip {
+  white-space: nowrap;
+}
+
+.tool-drawer__holdings-head,
+.tool-drawer__overview-card-head,
+.twin-section__title,
+.twin-action-row,
+.twin-preset-row,
+.guru-compare__subhead,
+.tool-drawer__manual-actions {
+  flex-wrap: wrap;
+}
+
+.tool-drawer__panel h1,
+.tool-drawer__panel h2,
+.tool-drawer__panel h3,
+.tool-drawer__panel p,
+.tool-drawer__panel li,
+.tool-drawer__panel span,
+.tool-drawer__panel strong,
+.tool-drawer__panel em,
+.tool-drawer__panel label,
+.tool-drawer__panel summary {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* Container queries track the actual dragged drawer width (not the browser viewport), so narrow
+   desktop drags collapse multi-column grids instead of squeezing words onto broken lines. */
+@container drawer (max-width: 440px) {
+  .tool-drawer__analytics-grid,
+  .tool-drawer__score-mode-grid,
+  .tool-drawer__group-grid,
+  .twin-result-metrics,
+  .twin-overview,
+  .tool-drawer__digest-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tool-drawer__merged-section--mix .allocation-panel--drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-drawer__compare-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 0.34rem;
+  }
+
+  .tool-drawer__compare-row > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .twin-choice-grid--money,
+  .twin-choice-grid--period {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container drawer (max-width: 350px) {
+  .tool-drawer__account-onboard,
+  .tool-drawer__overview-grid,
+  .tool-drawer__digest-columns,
+  .tool-drawer__digest-tiles,
+  .twin-comparison-grid,
+  .twin-scenario-grid,
+  .twin-loss-grid,
+  .tool-drawer__manual-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-drawer__compare-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .guru-panel__profile {
+    flex-wrap: wrap;
+  }
+
+  .guru-summary__list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+
+  .guru-compare__bar-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .settings-panel__row {
+    align-items: flex-start;
+  }
+}
+
+@container drawer (min-width: 520px) {
+  .tool-drawer__empty,
+  .tool-drawer__market-preview.is-empty p {
+    max-width: 28rem;
+  }
+}
+
+/* ── Portfolio Share Card Modal ──────────────────────────────────────────────────────────── */
+.share-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.share-modal {
+  width: min(29rem, 100%);
+  max-height: min(92vh, 46rem);
+  overflow: auto;
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.05rem 1.15rem 1.15rem;
+  border: 1px solid rgba(var(--frame-hairline), 0.18);
+  border-radius: 16px;
+  background: rgba(10, 11, 15, 0.96);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.65);
+  color: rgba(var(--frame-ink-a), 0.94);
+  font-family: var(--ui-font);
+  word-break: keep-all;
+}
+
+.share-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.share-modal__head h2 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+
+.share-modal__head p {
+  margin: 0.25rem 0 0;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: rgba(var(--frame-ink-c), 0.64);
+}
+
+.share-modal__close {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 1px solid rgba(var(--frame-hairline), 0.16);
+  border-radius: 999px;
+  background: rgba(var(--frame-ink-a), 0.05);
+  color: rgba(var(--frame-ink-a), 0.84);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.share-modal__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.85rem;
+}
+
+.share-modal__segmented {
+  display: inline-flex;
+  padding: 0.18rem;
+  border: 1px solid rgba(var(--frame-hairline), 0.16);
+  border-radius: 999px;
+  background: rgba(var(--frame-ink-a), 0.04);
+}
+
+.share-modal__segmented button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  background: transparent;
+  color: rgba(var(--frame-ink-c), 0.66);
+  font-family: var(--ui-font);
+  font-size: 0.68rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.share-modal__segmented button.is-active {
+  background: rgba(var(--frame-ink-a), 0.9);
+  color: #06070a;
+}
+
+.share-modal__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.7rem;
+  color: rgba(var(--frame-ink-c), 0.82);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.share-modal__toggle input {
+  accent-color: rgba(var(--frame-ink-a), 0.92);
+}
+
+.share-modal__preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0.5rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(var(--frame-hairline), 0.1);
+}
+
+.share-modal__preview canvas {
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+
+.share-modal__preview.is-story canvas {
+  width: min(14.5rem, 100%);
+  height: auto;
+}
+
+.share-modal__preview.is-square canvas {
+  width: min(21rem, 100%);
+  height: auto;
+}
+
+.share-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.share-modal__primary,
+.share-modal__secondary {
+  appearance: none;
+  border-radius: 10px;
+  padding: 0.52rem 0.95rem;
+  font-family: var(--ui-font);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.share-modal__primary {
+  border: 1px solid rgba(var(--frame-ink-a), 0.92);
+  background: rgba(var(--frame-ink-a), 0.94);
+  color: #06070a;
+}
+
+.share-modal__secondary {
+  border: 1px solid rgba(var(--frame-hairline), 0.22);
+  background: rgba(var(--frame-ink-a), 0.06);
+  color: rgba(var(--frame-ink-a), 0.9);
+}
+
+.share-modal__status {
+  font-size: 0.68rem;
+  color: rgba(var(--frame-ink-c), 0.7);
 }

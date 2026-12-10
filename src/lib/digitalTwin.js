@@ -19,7 +19,19 @@ function parseNumber(value) {
   }
 
   const unitMultiplier =
-    /억/.test(raw) ? 100000000 : /만/.test(raw) ? 10000 : /천/.test(raw) ? 1000 : 1;
+    /억/.test(raw)
+      ? 100000000
+      : /만/.test(raw)
+        ? 10000
+        : /천/.test(raw)
+          ? 1000
+          : /\d\s*[bB]\b/.test(raw)
+            ? 1000000000
+            : /\d\s*[mM]\b/.test(raw)
+              ? 1000000
+              : /\d\s*[kK]\b/.test(raw)
+                ? 1000
+                : 1;
   const cleaned = raw
     .replace(/[,%₩원$€¥￦\s]/g, '')
     .replace(/[^\d.+-]/g, '');
@@ -254,15 +266,17 @@ function formatPercent(value, digits = 1) {
   return `${percent > 0 ? '+' : ''}${fixed.replace(/\.0$/, '')}%`;
 }
 
-function formatWon(value) {
+function formatWon(value, language = 'ko') {
   if (!Number.isFinite(value)) {
     return '0';
   }
 
-  return Math.round(value).toLocaleString('ko-KR');
+  return Math.round(value).toLocaleString(language === 'en' ? 'en-US' : 'ko-KR');
 }
 
 export function createPortfolioTwin(items = [], timelineItems = [], options = {}) {
+  const language = options.language === 'en' ? 'en' : 'ko';
+  const unclassifiedLabel = language === 'en' ? 'Unclassified' : '미분류';
   const sourceItems = Array.isArray(items) ? items : [];
   // options.positionValues: per-item market values already converted to one base currency (the
   // same resolveHoldingPosition figures the 요약 panel totals use). Without them, a USD holding's
@@ -286,16 +300,19 @@ export function createPortfolioTwin(items = [], timelineItems = [], options = {}
 
     return {
       id: item.id ?? item.code ?? item.label ?? `position-${index + 1}`,
-      label: safeLabel(item.label ?? item.name ?? item.code, `종목 ${index + 1}`),
+      label: safeLabel(
+        item.label ?? item.name ?? item.code,
+        language === 'en' ? `Holding ${index + 1}` : `종목 ${index + 1}`,
+      ),
       code: safeLabel(item.code, ''),
       item,
       value,
       weight,
-      region: safeLabel(item.region),
-      sector: safeLabel(item.sector),
-      assetClass: safeLabel(item.assetClass),
-      style: safeLabel(item.style),
-      riskLevel: safeLabel(item.risk ?? item.riskLevel),
+      region: safeLabel(item.region, unclassifiedLabel),
+      sector: safeLabel(item.sector, unclassifiedLabel),
+      assetClass: safeLabel(item.assetClass, unclassifiedLabel),
+      style: safeLabel(item.style, unclassifiedLabel),
+      riskLevel: safeLabel(item.risk ?? item.riskLevel, unclassifiedLabel),
       returnRate: parsePercent(item.detail),
       bucket: 'other',
     };
@@ -412,7 +429,8 @@ export function applyMarketScenario(twin, scenario = {}) {
   };
 }
 
-export function simulateRebalance(twin, targetWeights = {}) {
+export function simulateRebalance(twin, targetWeights = {}, options = {}) {
+  const language = options.language === 'en' ? 'en' : 'ko';
   const normalizedTargets = normalizeTargetWeights(targetWeights);
   const current = {
     stock: 0,
@@ -440,7 +458,11 @@ export function simulateRebalance(twin, targetWeights = {}) {
   });
   const warnings = comparison
     .filter((item) => item.currentWeight > 0.55 || item.targetWeight > 0.65)
-    .map((item) => `${bucketLabel(item.key)} 비중이 과도하게 높습니다.`);
+    .map((item) =>
+      language === 'en'
+        ? `${bucketLabel(item.key, 'en')} allocation is heavily concentrated.`
+        : `${bucketLabel(item.key, 'ko')} 비중이 과도하게 높습니다.`,
+    );
 
   return {
     type: 'rebalance',
@@ -474,15 +496,22 @@ function futureValueWithMonthlyContribution(principal, monthlyContribution, mont
   return value;
 }
 
-export function projectFutureInvestment(twin, monthlyContribution = 0, months = 12, annualReturnRate = 6) {
+export function projectFutureInvestment(
+  twin,
+  monthlyContribution = 0,
+  months = 12,
+  annualReturnRate = 6,
+  options = {},
+) {
+  const language = options.language === 'en' ? 'en' : 'ko';
   const principal = Number(twin?.totalValue ?? 0);
   const monthly = Math.max(0, parseNumber(monthlyContribution) ?? 0);
   const duration = Math.max(1, Math.round(parseNumber(months) ?? 12));
   const baseRate = parsePercent(annualReturnRate) ?? 6;
   const scenarios = [
-    { key: 'conservative', label: '보수', annualReturnRate: baseRate - 4 },
-    { key: 'base', label: '기준', annualReturnRate: baseRate },
-    { key: 'optimistic', label: '낙관', annualReturnRate: baseRate + 4 },
+    { key: 'conservative', label: language === 'en' ? 'Conservative' : '보수', annualReturnRate: baseRate - 4 },
+    { key: 'base', label: language === 'en' ? 'Base' : '기준', annualReturnRate: baseRate },
+    { key: 'optimistic', label: language === 'en' ? 'Optimistic' : '낙관', annualReturnRate: baseRate + 4 },
   ].map((scenario) => {
     const projectedValue = futureValueWithMonthlyContribution(
       principal,
@@ -514,27 +543,33 @@ export function projectFutureInvestment(twin, monthlyContribution = 0, months = 
 const STRESS_TEST_PRESETS = {
   tech_crash: {
     label: '기술주 급락',
+    labelEn: 'Tech Selloff',
     scenario: { globalShock: -4, usShock: -4, techShock: -18, goldCashShock: 5, bondShock: 10, reitShock: -5 },
   },
   rate_hike: {
     label: '금리 상승',
+    labelEn: 'Rate Hike',
     scenario: { globalShock: -3, usShock: -2, techShock: -8, goldCashShock: 2, bondShock: -8, reitShock: -9 },
   },
   usd_krw_up: {
     label: '환율 급등',
+    labelEn: 'Strong USD',
     scenario: { globalShock: -1, usShock: 6, techShock: 1, goldCashShock: 3, bondShock: 0, reitShock: -2 },
   },
   global_recession: {
     label: '글로벌 경기침체',
+    labelEn: 'Global Recession',
     scenario: { globalShock: -12, usShock: -4, techShock: -8, goldCashShock: 6, bondShock: 18, reitShock: -10 },
   },
   defensive_market: {
     label: '방어장세',
+    labelEn: 'Defensive Shift',
     scenario: { globalShock: -3, usShock: -2, techShock: -6, goldCashShock: 7, bondShock: 8, reitShock: 1 },
   },
 };
 
-export function runStressTest(twin, preset = 'tech_crash') {
+export function runStressTest(twin, preset = 'tech_crash', options = {}) {
+  const language = options.language === 'en' ? 'en' : 'ko';
   const definition = STRESS_TEST_PRESETS[preset] ?? STRESS_TEST_PRESETS.tech_crash;
   const result = applyMarketScenario(twin, definition.scenario);
 
@@ -542,24 +577,40 @@ export function runStressTest(twin, preset = 'tech_crash') {
     ...result,
     type: 'stressTest',
     preset,
-    presetLabel: definition.label,
+    presetLabel: language === 'en' ? definition.labelEn : definition.label,
   };
 }
 
-function bucketLabel(key) {
-  const labels = {
-    stock: '주식',
-    dividend: '배당',
-    goldCash: '금/현금',
-    reit: '리츠',
-    other: '기타',
-  };
+function bucketLabel(key, language = 'ko') {
+  const labels =
+    language === 'en'
+      ? {
+          stock: 'Stocks',
+          dividend: 'Dividend',
+          goldCash: 'Gold / Cash',
+          reit: 'REITs',
+          other: 'Other',
+        }
+      : {
+          stock: '주식',
+          dividend: '배당',
+          goldCash: '금/현금',
+          reit: '리츠',
+          other: '기타',
+        };
 
   return labels[key] ?? key;
 }
 
+function stressPresetLabel(key, language = 'ko') {
+  const definition = STRESS_TEST_PRESETS[key];
+  if (!definition) return key;
+  return language === 'en' ? definition.labelEn : definition.label;
+}
+
 export const digitalTwinFormatters = {
   bucketLabel,
+  stressPresetLabel,
   formatPercent,
   formatWon,
 };

@@ -44,6 +44,7 @@ import { HeatmapCard as HeatmapCardView } from '../cards/HeatmapCard.jsx';
 import { PortfolioScoreCard as PortfolioScoreCardView } from '../cards/PortfolioScoreCard.jsx';
 import { PortfolioAllocationCard as PortfolioAllocationCardView } from '../allocation/index.jsx';
 import DigitalTwinPanel from '../panels/DigitalTwinPanel.jsx';
+import { ShareCardModal } from '../panels/ShareCardModal.jsx';
 import {
   DEFAULT_DISPLAY_FX_RATES,
   DEFAULT_REBALANCE_TARGET_WEIGHTS,
@@ -140,7 +141,7 @@ function formatAnalyticsCompactValue(value, language = 'ko') {
 
 // Money with its currency symbol, compact: ₩7,412만 / $5,084. The summary used to print bare
 // numbers ("7412.2만") while the atom's name tag showed "₩7,412만" for the same value.
-function formatAnalyticsMoney(value, currency = 'KRW', { signed = false } = {}) {
+function formatAnalyticsMoney(value, currency = 'KRW', { signed = false, language = 'ko' } = {}) {
   if (!Number.isFinite(value)) {
     return '-';
   }
@@ -151,7 +152,7 @@ function formatAnalyticsMoney(value, currency = 'KRW', { signed = false } = {}) 
       maximumFractionDigits: magnitude >= 1000 ? 0 : 2,
     })}`;
   }
-  return `${sign}₩${formatKoreanWonShort(magnitude)}`;
+  return `${sign}₩${formatKoreanWonShort(magnitude, language)}`;
 }
 
 // Investing styles for the portfolio score: same six axes, different weights (SCORE_WEIGHT_PRESETS).
@@ -329,6 +330,7 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
   drawerWidth = TOOL_DRAWER_DEFAULT_WIDTH,
   onDrawerWidthChange,
   language,
+  onLanguageChange,
   baseCurrency = 'KRW',
   fxRates = DEFAULT_DISPLAY_FX_RATES,
   dateBasis = 'kst',
@@ -338,6 +340,7 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
 }) {
   const text = textFor(language);
   const [resizing, setResizing] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
   const [manualAccountName, setManualAccountName] = useState('');
   const [manualStockName, setManualStockName] = useState('');
   const [manualTicker, setManualTicker] = useState('');
@@ -509,11 +512,11 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
     null;
   const clampDrawerWidth = useCallback((nextWidth) => {
     if (typeof window === 'undefined') {
-      return clamp(nextWidth, 300, TOOL_DRAWER_MAX_WIDTH);
+      return clamp(nextWidth, 340, TOOL_DRAWER_MAX_WIDTH);
     }
 
     const viewportWidth = window.innerWidth;
-    const minWidth = Math.min(300, Math.max(248, viewportWidth - 72));
+    const minWidth = Math.min(340, Math.max(264, viewportWidth - 64));
     const maxWidth = Math.max(minWidth, Math.min(TOOL_DRAWER_MAX_WIDTH, viewportWidth - 34));
 
     return clamp(nextWidth, minWidth, maxWidth);
@@ -1069,13 +1072,14 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
         {
           key: 'market-value',
           label: language === 'en' ? 'Market value' : '평가금액',
-          value: formatAnalyticsMoney(analyticsTotals?.totalMarketValue, baseCurrency),
+          value: formatAnalyticsMoney(analyticsTotals?.totalMarketValue, baseCurrency, { language }),
         },
         {
           key: 'profit',
           label: language === 'en' ? 'P/L' : '누적손익',
           value: formatAnalyticsMoney(analyticsTotals?.totalProfitAmount, baseCurrency, {
             signed: true,
+            language,
           }),
           tone: getSignedValueToneClass(analyticsTotals?.totalProfitAmount, 'positive', 'negative'),
         },
@@ -1128,8 +1132,8 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
   );
   // Same array identity across renders, so the simulation panel's own memoization holds.
   const twinPositionValues = useMemo(
-    () => items.map((item) => resolveHoldingPosition(item, { baseCurrency: 'KRW', fxRates }).marketValue),
-    [items, fxRates],
+    () => items.map((item) => resolveHoldingPosition(item, { baseCurrency, fxRates }).marketValue),
+    [items, baseCurrency, fxRates],
   );
   const monthlyDigest = useMemo(() => buildMonthlyDigest(analyticsSummary, { moversLimit: 3 }), [analyticsSummary]);
 
@@ -1639,8 +1643,8 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
   const renderMonthlyReportPanel = () => {
     const digest = monthlyDigest;
     const en = language === 'en';
-    const money = (value) => formatAnalyticsMoney(value, baseCurrency, { signed: true });
-    const plainMoney = (value) => formatAnalyticsMoney(Math.abs(value), baseCurrency);
+    const money = (value) => formatAnalyticsMoney(value, baseCurrency, { signed: true, language });
+    const plainMoney = (value) => formatAnalyticsMoney(Math.abs(value), baseCurrency, { language });
     const historyMax = Math.max(
       1,
       ...(digest?.history ?? []).map((point) => Math.abs(point.returnRate ?? 0)),
@@ -2147,7 +2151,19 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
 
           {analyticsSummary ? (
             <section className="tool-drawer__overview-card tool-drawer__overview-card--wide tool-drawer__analytics-card">
-              <p>{language === 'en' ? 'Portfolio Analysis' : '포트폴리오 분석'}</p>
+              <div className="tool-drawer__overview-card-head">
+                <p>{language === 'en' ? 'Portfolio Analysis' : '포트폴리오 분석'}</p>
+                <button
+                  type="button"
+                  className="tool-drawer__small-action"
+                  onClick={() => {
+                    onInteract?.();
+                    setShareCardOpen(true);
+                  }}
+                >
+                  {language === 'en' ? 'Share Card' : '공유 카드'}
+                </button>
+              </div>
               <div className="tool-drawer__analytics-grid">
                 {analyticsKpis.map((metric) => (
                   <div
@@ -2287,7 +2303,11 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
                     className="allocation-panel allocation-panel--drawer"
                     onInteract={onInteract}
                     formatValue={(value) =>
-                      formatAnalyticsMoney(convertCurrencyAmount(value, 'KRW', baseCurrency, fxRates), baseCurrency)
+                      formatAnalyticsMoney(
+                        convertCurrencyAmount(value, 'KRW', baseCurrency, fxRates),
+                        baseCurrency,
+                        { language },
+                      )
                     }
                   />
                 </div>
@@ -2321,6 +2341,8 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
           items={items}
           timelineItems={timelineItems}
           positionValues={twinPositionValues}
+          language={language}
+          baseCurrency={baseCurrency}
           className="twin-panel--drawer"
         />
       );
@@ -2373,6 +2395,20 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
                 <span className="tool-drawer__button-label">{tool.shortLabel}</span>
               </button>
             ))}
+          {onLanguageChange ? (
+            <button
+              type="button"
+              className="tool-drawer__lang-switch"
+              aria-label={language === 'en' ? 'Switch language to Korean' : 'Switch language to English'}
+              title={language === 'en' ? '한국어로 전환' : 'Switch to English'}
+              onClick={() => {
+                onInteract?.();
+                onLanguageChange(language === 'en' ? 'ko' : 'en');
+              }}
+            >
+              {language === 'en' ? 'KO' : 'EN'}
+            </button>
+          ) : null}
         </div>
 
         <section className="tool-drawer__panel" aria-live="polite">
@@ -2431,6 +2467,16 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
           ) : null}
         </section>
       </div>
+      <ShareCardModal
+        open={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        portfolioName={activePortfolio?.fileName?.replace(/\.[^.]+$/, '') ?? ''}
+        analyticsSummary={analyticsSummary}
+        totalValueText={formatAnalyticsMoney(analyticsTotals?.totalMarketValue, baseCurrency, {
+          language,
+        })}
+        language={language}
+      />
     </aside>
   );
 });

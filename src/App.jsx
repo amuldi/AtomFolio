@@ -58,6 +58,7 @@ import {
   createServerPortfolio,
   createDesktopDeviceToken,
   deleteServerPortfolio,
+  detectPreferredLanguage,
   claimGuestWorkspace,
   fetchWorkspaceSession,
   getPortfolioWorkspaceId,
@@ -203,7 +204,7 @@ const FLOATING_TOOL_Z_INDEX = {
   'tool-drawer': 37,
 };
 const SERVER_SYNC_DEBOUNCE_MS = 850;
-const UNDO_VISIBLE_MS = 8000;
+const UNDO_VISIBLE_MS = 14000;
 const DAILY_SNAPSHOT_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const TOOLTIP_WIDTH = 320;
 const TOOLTIP_HEIGHT = 260;
@@ -2498,18 +2499,26 @@ export default function App() {
       return 'ko';
     }
 
-    return readStoredOption(STORAGE_KEYS.language, LANGUAGE_OPTIONS, 'ko');
+    return readStoredOption(STORAGE_KEYS.language, LANGUAGE_OPTIONS, detectPreferredLanguage());
   });
   const text = textFor(language);
   const [baseCurrency, setBaseCurrency] = useState(() =>
-    readStoredOption(STORAGE_KEYS.baseCurrency, BASE_CURRENCY_OPTIONS, 'KRW'),
+    readStoredOption(
+      STORAGE_KEYS.baseCurrency,
+      BASE_CURRENCY_OPTIONS,
+      detectPreferredLanguage() === 'en' ? 'USD' : 'KRW',
+    ),
   );
   const [usdKrwRate, setUsdKrwRate] = useState(readStoredUsdKrwRate);
   // KRW per unit of any other currency a holding trades in (INR, JPY, ...). Without these, such a
   // holding's price was treated as 원 (₹7.64 counted as ₩7.64).
   const [extraKrwRates, setExtraKrwRates] = useState({});
   const [dateBasis, setDateBasis] = useState(() =>
-    readStoredOption(STORAGE_KEYS.dateBasis, DATE_BASIS_OPTIONS, 'kst'),
+    readStoredOption(
+      STORAGE_KEYS.dateBasis,
+      DATE_BASIS_OPTIONS,
+      detectPreferredLanguage() === 'en' ? 'local' : 'kst',
+    ),
   );
   const [autoSaveMode, setAutoSaveMode] = useState(() =>
     readStoredOption(STORAGE_KEYS.autoSave, SETTING_TOGGLE_OPTIONS, 'on'),
@@ -3190,6 +3199,10 @@ export default function App() {
 
     window.localStorage.setItem(STORAGE_KEYS.language, language);
     document.documentElement.lang = language === 'en' ? 'en' : 'ko';
+    document.title =
+      language === 'en'
+        ? 'AtomFolio — Interactive Stock Portfolio Visualizer'
+        : 'AtomFolio — 인터랙티브 주식 포트폴리오 시각화';
   }, [language]);
 
   // Dark is the only mode this app renders (see styles.css's base :root) — no light/dark toggle,
@@ -5265,7 +5278,7 @@ export default function App() {
     const totalText =
       baseCurrency === 'USD'
         ? `$${total.toLocaleString('en-US', { maximumFractionDigits: total >= 1000 ? 0 : 2 })}`
-        : `₩${formatKoreanWonShort(total)}`;
+        : `₩${formatKoreanWonShort(total, language)}`;
     const hasReturn = Number.isFinite(returnRate);
     const isEn = language === 'en';
     const lead = top[0]
@@ -5296,10 +5309,11 @@ export default function App() {
       createPortfolioHeatmap(deferredPortfolioTimelineItems, {
         weeks: 24,
         today: nowForDateBasis(dateBasis),
+        language,
         weightOf: (item) =>
           resolveHoldingPosition(item, { baseCurrency: 'KRW', fxRates: displayFxRates }).buyAmount,
       }),
-    [deferredPortfolioTimelineItems, dateBasis, displayFxRates],
+    [deferredPortfolioTimelineItems, dateBasis, displayFxRates, language],
   );
   const drawerHeatmap = useMemo(
     () =>
@@ -5575,6 +5589,11 @@ export default function App() {
       onDragLeave={handleFileDragLeave}
       onDrop={handleFileDrop}
     >
+      <h1 className="sr-only">
+        {language === 'en'
+          ? 'AtomFolio Interactive Stock Portfolio Visualizer'
+          : 'AtomFolio 인터랙티브 주식 포트폴리오 시각화'}
+      </h1>
       {fileDragActive ? (
         <div className="file-drop-overlay" aria-hidden="true">
           <div className="file-drop-overlay__inner">
@@ -5744,6 +5763,7 @@ export default function App() {
             drawerWidth={toolDrawerWidth}
             onDrawerWidthChange={setToolDrawerWidth}
             language={language}
+            onLanguageChange={setLanguage}
             baseCurrency={baseCurrency}
             fxRates={displayFxRates}
             dateBasis={dateBasis}
