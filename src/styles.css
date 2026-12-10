@@ -3437,8 +3437,7 @@ body::after {
   border-right: 1px solid rgba(var(--frame-hairline), 0.12);
   background:
     linear-gradient(90deg, rgba(var(--frame-white), 0.035), transparent 42%),
-    rgba(var(--frame-surface), 0.62);
-  backdrop-filter: blur(22px);
+    rgba(var(--frame-surface), 0.9);
   opacity: 0.98;
   pointer-events: auto;
 }
@@ -3692,11 +3691,10 @@ body::after {
   border-radius: 0;
   background:
     linear-gradient(90deg, rgba(var(--frame-white), 0.035), transparent 42%),
-    rgba(var(--frame-surface), 0.84);
+    rgba(var(--frame-surface), 0.95);
   box-shadow:
     22px 0 64px rgba(var(--frame-void), 0.42),
     1px 0 0 rgba(var(--frame-white), 0.035) inset;
-  backdrop-filter: blur(12px);
   opacity: 0.98;
   visibility: hidden;
   pointer-events: auto;
@@ -5588,6 +5586,9 @@ body::after {
   padding-left: 1rem;
 }
 
+/* The row keeps one shape at every drawer width: five proportional columns, one line per cell,
+   ellipsis instead of wrapping, and a font size that never follows the width. Narrowing the drawer
+   only shortens the truncated text — it never re-flows the row or scrolls it sideways. */
 .tool-drawer__compare-table {
   display: grid;
   gap: 0.42rem;
@@ -5598,7 +5599,11 @@ body::after {
   display: grid;
   /* minmax(0, …): with 4rem/7rem minimums the five columns were wider than the drawer and the
      last one (집중도) spilled past the row's border. */
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 0.55fr) minmax(0, 1.1fr) minmax(0, 0.85fr);
+  /* Return, score and concentration never drop below their own text width — only the two name
+     columns (file name, top holding) give way and get the ellipsis when the drawer narrows. */
+  grid-template-columns:
+    minmax(0, 1.35fr) minmax(min-content, 0.8fr) minmax(min-content, 0.55fr)
+    minmax(0, 1.1fr) minmax(min-content, 0.85fr);
   gap: 0.42rem;
   align-items: center;
   width: 100%;
@@ -6852,12 +6857,14 @@ html.guru-stage-dragging .guru-stage .node-hit {
   place-items: center;
 }
 
+/* Chart sizes are capped, not width-driven: stretching the drawer used to blow the radar and the
+   donut up to the full column (a 390px donut), which dwarfed the numbers around it. */
 .score-panel--drawer .score-chart {
-  width: min(100%, 17rem);
+  width: min(100%, 15.5rem);
 }
 
 .allocation-panel--drawer .allocation-chart {
-  width: min(100%, 12.4rem);
+  width: min(100%, 13rem);
 }
 
 .twin-panel--drawer {
@@ -9187,28 +9194,6 @@ html.guru-stage-dragging .guru-stage .node-hit {
   }
 }
 
-@media (max-width: 720px) {
-  .tool-drawer__compare-row {
-    grid-template-columns: 1fr;
-  }
-
-  .tool-drawer__compare-row span {
-    display: grid;
-    grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
-    gap: 0.5rem;
-    align-items: baseline;
-  }
-
-  .tool-drawer__compare-row span:first-child {
-    grid-template-columns: 1fr;
-    gap: 0.12rem;
-  }
-
-  .tool-drawer__compare-row small {
-    white-space: normal;
-  }
-}
-
 /* ---------- Explore/manage mode toggle + manage-mode overlay ---------- */
 
 .view-mode-toggle {
@@ -10938,13 +10923,13 @@ html.guru-stage-dragging .guru-stage .node-hit {
 /* Donut on the left, legend on the right once the drawer is wide enough; stacked otherwise. */
 .tool-drawer__merged-section--mix .allocation-panel--drawer {
   display: grid;
-  grid-template-columns: minmax(0, 11.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
   gap: 0.9rem;
   align-items: start;
 }
 
 .tool-drawer__merged-section--mix .allocation-panel--drawer .allocation-chart {
-  width: 100%;
+  width: min(100%, 13rem);
 }
 
 @media (max-width: 560px) {
@@ -12005,15 +11990,11 @@ html.guru-stage-dragging .guru-stage .node-hit {
 
   .tool-drawer__merged-section--mix .allocation-panel--drawer {
     grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
   }
 
-  .tool-drawer__compare-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    row-gap: 0.34rem;
-  }
-
-  .tool-drawer__compare-row > :first-child {
-    grid-column: 1 / -1;
+  .tool-drawer__merged-section--mix .allocation-panel--drawer .allocation-panel__legend {
+    width: 100%;
   }
 
   .twin-choice-grid--money,
@@ -12032,10 +12013,6 @@ html.guru-stage-dragging .guru-stage .node-hit {
   .twin-loss-grid,
   .tool-drawer__manual-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .tool-drawer__compare-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .guru-panel__profile {

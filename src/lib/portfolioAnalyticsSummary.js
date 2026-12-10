@@ -542,6 +542,16 @@ function assignPositionWeights(positions) {
   });
 }
 
+// Position weights for scoring: the same market-value (else cost, else stated, else equal) basis
+// the analytics summary uses, so the score and the "집중도" readout describe one portfolio.
+export function resolveHoldingWeights(items = [], { fxRates, baseCurrency = 'KRW' } = {}) {
+  const sourceItems = Array.isArray(items) ? items : [];
+  const rates = fxRates || buildFxRates();
+  return assignPositionWeights(
+    sourceItems.map((item, index) => resolvePosition(item, index, { fxRates: rates, baseCurrency })),
+  ).map((position) => position.weight);
+}
+
 function groupByWeight(positions, key) {
   const groups = new Map();
 

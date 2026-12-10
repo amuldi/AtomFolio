@@ -1,3 +1,5 @@
+import { resolveHoldingWeights } from './portfolioAnalyticsSummary.js';
+
 function normalizeText(value) {
   return String(value ?? '')
     .trim()
@@ -56,6 +58,15 @@ function balanceScore(values) {
   return entropy / Math.log(values.length);
 }
 
+// How many groups the weight really spreads over (1 / Σp²). A sector holding 0.5% of the money
+// used to count as a full sector, so one fund plus a few crumbs scored as "well diversified".
+function effectiveGroupCount(groups) {
+  const values = [...groups.values()].filter((value) => value > 0);
+  const total = values.reduce((sum, value) => sum + value, 0);
+  const squares = values.reduce((sum, value) => sum + value * value, 0);
+  return total > 0 && squares > 0 ? (total * total) / squares : 0;
+}
+
 function parseReturnValue(value) {
   const trimmed = String(value ?? '').trim();
   if (!trimmed) {
@@ -112,6 +123,31 @@ function parseWeight(item) {
   }
 
   return rawValue.includes('%') || parsed > 1 ? parsed / 100 : parsed;
+}
+
+// Weights come from what each position is actually worth (market value, else cost), not from a
+// "weight" column that most brokerage exports don't have. Without values every holding used to
+// count equally, so a 73/27 two-stock portfolio scored as perfectly even while the 집중도 readout
+// next to it said "높음".
+function resolveWeights(items, options = {}) {
+  if (Array.isArray(options.weights) && options.weights.length === items.length) {
+    return options.weights;
+  }
+
+  try {
+    const weights = resolveHoldingWeights(items, {
+      fxRates: options.fxRates,
+      baseCurrency: options.baseCurrency,
+    });
+    const total = weights.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
+    if (total > 0.001) {
+      return weights.map((value) => (Number.isFinite(value) ? value : 0) / total);
+    }
+  } catch {
+    // fall through to the field-based weights below
+  }
+
+  return extractWeights(items);
 }
 
 function extractWeights(items) {
@@ -186,7 +222,7 @@ function defensiveShare(items, weights) {
       style.includes('defensive') ||
       style.includes('value') ||
       style.includes('income') ||
-      sector.includes('금') ||
+      sector === '금' ||
       sector.includes('필수소비재') ||
       sector.includes('gold') ||
       sector.includes('consumerstaples') ||
@@ -226,7 +262,7 @@ function groupedTimingScore(dates) {
 const SCORECARD_COPY = {
   ko: {
     profitability: (avgReturn, positiveRatio, returnVolatility) =>
-      `평균 수익률 ${formatPercent(avgReturn)}, 플러스 수익 종목 ${Math.round(
+      `비중 가중 평균 수익률 ${formatPercent(avgReturn)}, 플러스 수익 종목 ${Math.round(
         positiveRatio * 100,
       )}%, 수익률 변동성 ${returnVolatility.toFixed(1)} 기준입니다.`,
     diversification: (effectiveHoldings, sectorGroups, regionGroups, assetGroups) =>
@@ -254,7 +290,7 @@ const SCORECARD_COPY = {
   },
   en: {
     profitability: (avgReturn, positiveRatio, returnVolatility) =>
-      `Average return ${formatPercent(avgReturn)}, winners ${Math.round(
+      `Weighted average return ${formatPercent(avgReturn)}, winners ${Math.round(
         positiveRatio * 100,
       )}%, return volatility ${returnVolatility.toFixed(1)}.`,
     diversification: (effectiveHoldings, sectorGroups, regionGroups, assetGroups) =>
@@ -330,11 +366,17 @@ export function overallScoreFor(metrics, preset = 'balanced') {
 export function createPortfolioScorecard(items, language = 'ko', options = {}) {
   const { weightPreset = 'balanced' } = options;
   const count = Math.max(items.length, 1);
-  const weights = extractWeights(items);
-  const returns = items
-    .map((item) => parseReturnValue(item.detail))
-    .filter((value) => Number.isFinite(value));
-  const avgReturn = average(returns, 0);
+  const weights = resolveWeights(items, options);
+  const returnEntries = items
+    .map((item, index) => ({ value: parseReturnValue(item.detail), weight: weights[index] ?? 0 }))
+    .filter((entry) => Number.isFinite(entry.value));
+  const returns = returnEntries.map((entry) => entry.value);
+  // Weighted by position size: a 2% position that tripled used to count as much as the 40% one.
+  const returnWeightTotal = returnEntries.reduce((sum, entry) => sum + entry.weight, 0);
+  const avgReturn =
+    returnWeightTotal > 0
+      ? returnEntries.reduce((sum, entry) => sum + entry.value * entry.weight, 0) / returnWeightTotal
+      : average(returns, 0);
   const returnVolatility = standardDeviation(returns);
   const downsideVolatility = standardDeviation(returns.filter((value) => value < 0));
   const positiveRatio = returns.length
@@ -364,10 +406,10 @@ export function createPortfolioScorecard(items, language = 'ko', options = {}) {
     : 1;
   const holdingSpread = clamp((effectiveHoldings - 1) / 11, 0, 1);
   const concentrationPenalty = 1 - clamp((effectiveHoldings - 1) / Math.max(count - 1, 1), 0, 1);
-  const sectorSpread = clamp(sectorGroups.size / 6, 0, 1);
-  const regionSpread = clamp(regionGroups.size / 4, 0, 1);
-  const styleSpread = clamp(styleGroups.size / 4, 0, 1);
-  const assetSpread = clamp(assetGroups.size / 3, 0, 1);
+  const sectorSpread = clamp(effectiveGroupCount(sectorGroups) / 6, 0, 1);
+  const regionSpread = clamp(effectiveGroupCount(regionGroups) / 4, 0, 1);
+  const styleSpread = clamp(effectiveGroupCount(styleGroups) / 4, 0, 1);
+  const assetSpread = clamp(effectiveGroupCount(assetGroups) / 3, 0, 1);
   const highRiskShare = riskBucketWeight(items, weights, ['고위험', 'highrisk', 'aggressive', 'speculative']);
   const lowRiskShare = riskBucketWeight(items, weights, ['저위험', 'lowrisk', 'conservative']);
   const mediumRiskShare = riskBucketWeight(items, weights, ['중위험', 'mediumrisk', 'moderate', 'balanced']);
