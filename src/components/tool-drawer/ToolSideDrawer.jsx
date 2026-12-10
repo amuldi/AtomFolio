@@ -1111,6 +1111,7 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
         });
         const entryScorecard = createPortfolioScorecard(entryItems, language, {
           weightPreset: scoreWeightPreset,
+          fxRates,
         });
         const accountSummary = summarizePortfolioEntryAccounts(entry, language);
         const topHolding = entrySummary.concentration?.topHoldings?.[0] ?? null;

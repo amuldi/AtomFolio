@@ -2010,15 +2010,22 @@ function createFrameStore() {
   };
 }
 
-// Camera drift is written straight onto the shell element's CSS variables each frame, for the
-// same reason: no React render is needed to move a background.
-function applyCameraStyle(element, camera) {
-  if (!element) {
-    return;
-  }
+// Camera drift is written straight onto CSS variables each frame, for the same reason: no React
+// render is needed to move a background. They go on the two scene roots (.space-depth and
+// .stage-frame) rather than on <main>: a custom property that changes on an ancestor forces a
+// style recalculation of every descendant, and <main> also contains the side drawer, so every
+// camera frame was re-styling the drawer's ~1,000 nodes — which is what made scrolling it stutter.
+function applyCameraStyle(elements, camera) {
   const stageX = camera.panX * 0.2 + camera.driftX * 0.84;
   const stageY = camera.panY * 0.17 + camera.driftY * 0.9;
-  const style = element.style;
+  for (const element of elements) {
+    if (element) {
+      writeCameraVars(element.style, camera, stageX, stageY);
+    }
+  }
+}
+
+function writeCameraVars(style, camera, stageX, stageY) {
   style.setProperty('--space-pan-x', `${format(camera.panX * -0.26 + camera.driftX * 1.18)}px`);
   style.setProperty('--space-pan-y', `${format(camera.panY * -0.22 + camera.driftY * 1.12)}px`);
   style.setProperty('--space-pan-stage-x', `${format(stageX)}px`);
@@ -2281,6 +2288,8 @@ function storeUsdKrwRate(rate) {
 
 export default function App() {
   const shellRef = useRef(null);
+  const spaceDepthRef = useRef(null);
+  const stageFrameRef = useRef(null);
   const svgRef = useRef(null);
   const fileInputRef = useRef(null);
   // Full holding names (atom.label) render unclamped on desktop, where the stage sits with wide
@@ -3016,16 +3025,11 @@ export default function App() {
       currentTiltRef.current.x = damp(currentTiltRef.current.x, targetTiltRef.current.x, 7, delta);
       currentTiltRef.current.y = damp(currentTiltRef.current.y, targetTiltRef.current.y, 7, delta);
 
-      if (shellRef.current) {
-        shellRef.current.style.setProperty(
-          '--drift-x',
-          `${(motionPreference.reduced ? 0 : currentTiltRef.current.x * 4).toFixed(2)}px`,
-        );
-        shellRef.current.style.setProperty(
-          '--drift-y',
-          `${(motionPreference.reduced ? 0 : currentTiltRef.current.y * 4).toFixed(2)}px`,
-        );
-      }
+      const driftX = `${(motionPreference.reduced ? 0 : currentTiltRef.current.x * 4).toFixed(2)}px`;
+      const driftY = `${(motionPreference.reduced ? 0 : currentTiltRef.current.y * 4).toFixed(2)}px`;
+      // Only .stage-tilt (inside .stage-frame) reads these; see applyCameraStyle for why not <main>.
+      stageFrameRef.current?.style.setProperty('--drift-x', driftX);
+      stageFrameRef.current?.style.setProperty('--drift-y', driftY);
 
       for (const atom of atomsRef.current) {
         atom.hoverMix = damp(atom.hoverMix, atom.hovered ? 1 : 0, 10, delta);
@@ -3163,7 +3167,10 @@ export default function App() {
         )
       ) {
         frameCommitRef.current = now;
-        applyCameraStyle(shellRef.current, cameraRef.current.current);
+        applyCameraStyle(
+          [spaceDepthRef.current, stageFrameRef.current],
+          cameraRef.current.current,
+        );
         frameStoreRef.current.set(now);
         if (pendingHoverInfoRef.current !== null) {
           const pending = pendingHoverInfoRef.current;
@@ -5368,8 +5375,9 @@ export default function App() {
 
     return createPortfolioScorecard(deferredPortfolioItems, language, {
       weightPreset: scoreWeightPreset,
+      fxRates: displayFxRates,
     });
-  }, [hasPortfolio, language, deferredPortfolioItems, scoreWeightPreset]);
+  }, [hasPortfolio, language, deferredPortfolioItems, scoreWeightPreset, displayFxRates]);
   const overallPortfolioScorecard = useMemo(() => {
     if (!allPortfolioItems.length) {
       return null;
@@ -5377,8 +5385,9 @@ export default function App() {
 
     return createPortfolioScorecard(allPortfolioItems, language, {
       weightPreset: scoreWeightPreset,
+      fxRates: displayFxRates,
     });
-  }, [allPortfolioItems, language, scoreWeightPreset]);
+  }, [allPortfolioItems, language, scoreWeightPreset, displayFxRates]);
   const showCenterClearHit = Boolean(selectedAtomId || activeGroupKey || groupAnchorAtomId);
   // Center click: with something selected it clears the selection (as before); with nothing
   // selected it refreshes live prices, shown as light running out from the nucleus.
@@ -5604,7 +5613,7 @@ export default function App() {
           </div>
         </div>
       ) : null}
-      <div className="space-depth" aria-hidden="true">
+      <div ref={spaceDepthRef} className="space-depth" aria-hidden="true">
         <div className="space-depth__nebula space-depth__nebula--far" />
         <div className="space-depth__stars space-depth__stars--far" />
         <div className="space-depth__stars space-depth__stars--mid" />
@@ -5797,7 +5806,7 @@ export default function App() {
         </div>
       </div>
 
-      <div className="stage-frame">
+      <div ref={stageFrameRef} className="stage-frame">
         <div className="stage-tilt">
           <div className="stage-reveal">
             <div className={`stage-breath${!hasPortfolioItems ? ' is-intro' : ''}`}>

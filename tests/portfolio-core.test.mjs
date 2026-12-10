@@ -206,6 +206,66 @@ test('scorecard returns bounded axis scores and matching explanations', () => {
   }
 });
 
+function scoreHolding(label, marketValue, extra = {}) {
+  return {
+    label,
+    code: label,
+    detail: '+5%',
+    region: '한국',
+    sector: '반도체',
+    style: '성장',
+    risk: '중위험',
+    assetClass: '주식',
+    fields: [
+      { label: '평가금액', value: String(marketValue) },
+      { label: '통화', value: 'KRW' },
+    ],
+    ...extra,
+  };
+}
+
+test('scorecard weighs holdings by market value, not equally', () => {
+  const even = createPortfolioScorecard(
+    [scoreHolding('A', 5_000_000), scoreHolding('B', 5_000_000)],
+    'ko',
+  );
+  const lopsided = createPortfolioScorecard(
+    [scoreHolding('A', 9_700_000), scoreHolding('B', 300_000)],
+    'ko',
+  );
+
+  assert.ok(
+    lopsided.metrics.diversification < even.metrics.diversification,
+    'a 97/3 split must score lower on diversification than 50/50',
+  );
+  assert.ok(lopsided.metrics.riskManagement < even.metrics.riskManagement);
+  assert.match(even.explanations.diversification, /2\.0개/);
+  assert.match(lopsided.explanations.diversification, /1\.1개/);
+});
+
+test('scorecard return is weighted by position size', () => {
+  const small = scoreHolding('small', 100_000, { detail: '+300%' });
+  const large = scoreHolding('large', 9_900_000, { detail: '-10%' });
+  const scorecard = createPortfolioScorecard([small, large], 'en');
+
+  // Unweighted this would read +145%; weighted by the 1% / 99% split it is -6.9%.
+  assert.match(scorecard.explanations.profitability, /Weighted average return -6\.9%/);
+});
+
+test('a financials sector is not mistaken for gold when scoring defensive share', () => {
+  const financials = createPortfolioScorecard(
+    [scoreHolding('KB', 1_000_000, { sector: '금융', style: '혼합', risk: '중위험' })],
+    'ko',
+  );
+  const gold = createPortfolioScorecard(
+    [scoreHolding('GLD', 1_000_000, { sector: '금', style: '혼합', risk: '중위험' })],
+    'ko',
+  );
+
+  assert.match(financials.explanations.riskManagement, /방어형 비중 0%/);
+  assert.match(gold.explanations.riskManagement, /방어형 비중 100%/);
+});
+
 test('market symbol search falls back to local Korean security aliases', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => {
