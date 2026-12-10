@@ -5586,26 +5586,28 @@ body::after {
   padding-left: 1rem;
 }
 
-/* The row keeps one shape at every drawer width: five fixed columns, one line per cell, ellipsis
-   instead of wrapping, and a font size that never follows the width. Below the floor the table
-   scrolls sideways rather than re-flowing into a different layout. */
+/* The row keeps one shape at every drawer width: five proportional columns, one line per cell,
+   ellipsis instead of wrapping, and a font size that never follows the width. Narrowing the drawer
+   only shortens the truncated text — it never re-flows the row or scrolls it sideways. */
 .tool-drawer__compare-table {
   display: grid;
   gap: 0.42rem;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .tool-drawer__compare-row {
   display: grid;
   /* minmax(0, …): with 4rem/7rem minimums the five columns were wider than the drawer and the
      last one (집중도) spilled past the row's border. */
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 0.55fr) minmax(0, 1.1fr) minmax(0, 0.85fr);
+  /* Return, score and concentration never drop below their own text width — only the two name
+     columns (file name, top holding) give way and get the ellipsis when the drawer narrows. */
+  grid-template-columns:
+    minmax(0, 1.35fr) minmax(min-content, 0.8fr) minmax(min-content, 0.55fr)
+    minmax(0, 1.1fr) minmax(min-content, 0.85fr);
   gap: 0.42rem;
   align-items: center;
   width: 100%;
-  min-width: 16rem;
+  min-width: 0;
   padding: 0.58rem;
   border: 1px solid rgba(var(--frame-hairline), 0.08);
   border-radius: 8px;

@@ -1759,15 +1759,6 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
                 </div>
               ) : null}
 
-              <p className="tool-drawer__digest-basis">
-                {monthly
-                  ? en
-                    ? 'Holdings ranked by how much their profit changed since last month'
-                    : '지난달보다 손익이 얼마나 달라졌는지로 순위를 매겼어요'
-                  : en
-                    ? 'Only one month is recorded, so these are ranked by total profit so far'
-                    : '기록이 한 달뿐이라, 지금까지 쌓인 손익으로 순위를 매겼어요'}
-              </p>
               <div className="tool-drawer__digest-columns">
                 <div className="is-gain">
                   <span>{monthly ? (en ? 'Helped most' : '가장 도움 된 종목') : en ? 'Biggest gains' : '가장 많이 번 종목'}</span>
@@ -1832,9 +1823,6 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
 
             <div className="tool-drawer__account-onboard-card tool-drawer__overview-card">
               <p>{language === 'en' ? 'Import a file' : '파일 가져오기'}</p>
-              <span className="tool-drawer__account-onboard-hint">
-                {language === 'en' ? 'CSV or broker export' : 'CSV · 증권사 거래내역'}
-              </span>
               <button
                 type="button"
                 className="tool-drawer__account-upload"
@@ -2266,14 +2254,6 @@ export const ToolSideDrawer = memo(function ToolSideDrawer({
                       );
                     })}
                   </div>
-                  <p className="tool-drawer__score-mode-hint">
-                    {(() => {
-                      const option =
-                        SCORE_STYLE_OPTIONS.find((candidate) => candidate.key === scoreWeightPreset) ??
-                        SCORE_STYLE_OPTIONS[0];
-                      return language === 'en' ? option.hintEn : option.hintKo;
-                    })()}
-                  </p>
 
                   <PortfolioScoreCardView
                     scorecard={scorecard ?? overallScorecard}
