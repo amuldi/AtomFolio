@@ -1182,15 +1182,13 @@ function DigitalTwinPanel({
       >
         <summary>
           <span>{en ? 'Advanced Lab' : '고급 실험'}</span>
-          <em>
-            {activeResultCount
-              ? en
+          {activeResultCount ? (
+            <em>
+              {en
                 ? `${activeResultCount} active ${activeResultCount === 1 ? 'result' : 'results'}`
-                : `결과 ${activeResultCount}개 보는 중`
-              : en
-                ? 'Market scenarios, stress tests, rebalance'
-                : '시장 시나리오, 충격 테스트, 리밸런싱'}
-          </em>
+                : `결과 ${activeResultCount}개 보는 중`}
+            </em>
+          ) : null}
         </summary>
 
         <section className="twin-section">
