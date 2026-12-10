@@ -172,11 +172,27 @@ function defensiveShare(items, weights) {
     if (
       assetClass.includes('채권') ||
       assetClass.includes('원자재') ||
+      assetClass.includes('현금') ||
+      assetClass.includes('bond') ||
+      assetClass.includes('fixedincome') ||
+      assetClass.includes('treasury') ||
+      assetClass.includes('commodit') ||
+      assetClass.includes('cash') ||
+      assetClass.includes('gold') ||
       style.includes('배당') ||
       style.includes('방어') ||
       style.includes('가치') ||
+      style.includes('dividend') ||
+      style.includes('defensive') ||
+      style.includes('value') ||
+      style.includes('income') ||
       sector.includes('금') ||
-      sector.includes('필수소비재')
+      sector.includes('필수소비재') ||
+      sector.includes('gold') ||
+      sector.includes('consumerstaples') ||
+      sector.includes('staples') ||
+      sector.includes('utilities') ||
+      sector.includes('bond')
     ) {
       return sum + weights[index];
     }

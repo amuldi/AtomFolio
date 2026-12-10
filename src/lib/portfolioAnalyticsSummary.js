@@ -21,7 +21,19 @@ function parseNumber(value) {
   }
 
   const unitMultiplier =
-    /억/.test(raw) ? 100000000 : /만/.test(raw) ? 10000 : /천/.test(raw) ? 1000 : 1;
+    /억/.test(raw)
+      ? 100000000
+      : /만/.test(raw)
+        ? 10000
+        : /천/.test(raw)
+          ? 1000
+          : /\d\s*[bB]\b/.test(raw)
+            ? 1000000000
+            : /\d\s*[mM]\b/.test(raw)
+              ? 1000000
+              : /\d\s*[kK]\b/.test(raw)
+                ? 1000
+                : 1;
   const numeric = Number.parseFloat(
     raw
       .replace(/[,%₩원$€¥￦\s]/g, '')

@@ -135,9 +135,9 @@ export function BuzzCard({ fund, language }) {
                   <small>{holding.name?.[en ? 'en' : 'ko']}</small>
                 </span>
                 <span className="guru-panel__how">
-                  {`${holding.mentions.toLocaleString()}${en ? ' mentions' : '회'}`}
+                  {`${holding.mentions.toLocaleString(en ? 'en-US' : 'ko-KR')}${en ? ' mentions' : '회'}`}
                   <em className={delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}>
-                    {`${delta >= 0 ? '+' : ''}${delta.toLocaleString()}${moved ? ` · ${moved > 0 ? '▲' : '▼'}${Math.abs(moved)}` : ''}`}
+                    {`${delta >= 0 ? '+' : ''}${delta.toLocaleString(en ? 'en-US' : 'ko-KR')}${moved ? ` · ${moved > 0 ? '▲' : '▼'}${Math.abs(moved)}` : ''}`}
                   </em>
                 </span>
               </li>
@@ -159,7 +159,7 @@ export function TradesCard({ insider, quotes, language }) {
     <div className="guru-compare__card guru-panel__activity">
       <div className="guru-compare__subhead">
         <span>{en ? 'Latest trades' : '최근 매매'}</span>
-        <em>{`Form 4 · ${insider.latestFiled} · ${insider.trades.length}${en ? '' : '건'}`}</em>
+        <em>{`Form 4 · ${insider.latestFiled} · ${insider.trades.length}${en ? (insider.trades.length === 1 ? ' trade' : ' trades') : '건'}`}</em>
       </div>
       <ScrollBox>
         <ul className="guru-panel__rows">

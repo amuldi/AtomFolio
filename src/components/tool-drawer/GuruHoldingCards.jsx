@@ -8,7 +8,7 @@
 import { createPortal } from 'react-dom';
 import { REGION_LABELS, SECTOR_LABELS } from '../../lib/guruCompare.js';
 import { describeChange, isBuyKind } from '../../lib/guruLive.js';
-import { toneOf } from './GuruShared.jsx';
+import { TRADE_KIND, toneOf } from './GuruShared.jsx';
 
 // Same clamping as the app's own hover card (App.jsx updateHoverInfo).
 const TOOLTIP_WIDTH = 320;
@@ -126,7 +126,10 @@ export function guruDetailProps({ detail, fund, isFiling, language, fmt }) {
       value: `≈${fmt.usd(estimatedValue)}`,
     });
   else if (theirs?.mentions)
-    cells.push({ label: en ? 'Mentions' : '언급 수', value: theirs.mentions.toLocaleString() });
+    cells.push({
+      label: en ? 'Mentions' : '언급 수',
+      value: theirs.mentions.toLocaleString(en ? 'en-US' : 'ko-KR'),
+    });
   if (weight != null)
     cells.push({ label: en ? 'Weight' : '비중', value: fmt.percent(weight), bar: weight });
   if (quote && Number.isFinite(quote.dayPct)) {
@@ -168,7 +171,7 @@ export function guruDetailProps({ detail, fund, isFiling, language, fmt }) {
     theirs?.mentions
       ? {
           label: en ? 'Mentions · 24h' : '언급 (24시간)',
-          value: `${theirs.mentions.toLocaleString()} · #${theirs.rank}`,
+          value: `${theirs.mentions.toLocaleString(en ? 'en-US' : 'ko-KR')} · #${theirs.rank}`,
         }
       : null,
     change
@@ -189,7 +192,12 @@ export function guruDetailProps({ detail, fund, isFiling, language, fmt }) {
           value: `${fmt.percent(change.weightBefore)} → ${fmt.percent(change.weightAfter)}`,
         }
       : null,
-    quote ? { label: en ? 'Price' : '현재가', value: `$${quote.price.toFixed(2)}` } : null,
+    quote
+      ? {
+          label: en ? 'Price' : '현재가',
+          value: fmt.price(quote.price, quote.currency),
+        }
+      : null,
     quote && Number.isFinite(quote.dayPct)
       ? { label: en ? 'Today' : '오늘', value: signedPercent(quote.dayPct) }
       : null,
@@ -199,7 +207,7 @@ export function guruDetailProps({ detail, fund, isFiling, language, fmt }) {
     quote && Number.isFinite(quote.periodClose)
       ? {
           label: en ? 'Price at period end' : '기준일 종가',
-          value: `$${quote.periodClose.toFixed(2)}`,
+          value: fmt.price(quote.periodClose, quote.currency),
         }
       : null,
     quote?.asOf
@@ -213,10 +221,13 @@ export function guruDetailProps({ detail, fund, isFiling, language, fmt }) {
           }),
         }
       : null,
-    ...trades.map((trade) => ({
-      label: `${trade.date}`,
-      value: `${trade.kind === 'buy' || isBuyKind(trade.kind) ? (en ? 'Buy' : '매수') : trade.kind === 'sell' ? (en ? 'Sell' : '매도') : trade.kind} ${fmt.shares(trade.shares)}${en ? ' sh' : '주'}${trade.averagePrice ? ` @ ${fmt.price(trade.averagePrice)}` : ''}`,
-    })),
+    ...trades.map((trade) => {
+      const kindMeta = TRADE_KIND[trade.kind] ?? (isBuyKind(trade.kind) ? TRADE_KIND.buy : TRADE_KIND.other);
+      return {
+        label: `${trade.date}`,
+        value: `${kindMeta[en ? 'en' : 'ko']} ${fmt.shares(trade.shares)}${en ? ' sh' : '주'}${trade.averagePrice ? ` @ ${fmt.price(trade.averagePrice)}` : ''}`,
+      };
+    }),
   ].filter((field) => field && field.value != null && field.value !== '');
 
   return {

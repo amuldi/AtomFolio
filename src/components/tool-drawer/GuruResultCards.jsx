@@ -70,7 +70,7 @@ export function GuruResultCards({ guru, result, summary, language }) {
       <div className="guru-compare__card" style={{ '--i': 1 }}>
         <div className="guru-compare__subhead">
           <span>{en ? 'Common holdings' : '공통 종목'}</span>
-          <em>{`${result.shared.length}${en ? '' : '종목'} · ${formatPercent(result.commonShare)}`}</em>
+          <em>{`${result.shared.length}${en ? (result.shared.length === 1 ? ' stock' : ' stocks') : '종목'} · ${formatPercent(result.commonShare)}`}</em>
         </div>
         {result.shared.length ? (
           <ScrollBox>

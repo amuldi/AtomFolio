@@ -722,7 +722,8 @@ export function GuruPanel({ analyticsSummary, activePortfolio, language, onInter
               </span>
             </button>
           ))}
-          {trimmedQuery.length >= 1 && secSearch.query !== trimmedQuery ? (
+          {(trimmedQuery.length >= 2 || /[가-힣]/.test(trimmedQuery)) &&
+          secSearch.query !== trimmedQuery ? (
             <span className="guru-panel__searching">{en ? 'Searching SEC…' : 'SEC 검색 중…'}</span>
           ) : null}
         </div>
@@ -733,15 +734,24 @@ export function GuruPanel({ analyticsSummary, activePortfolio, language, onInter
         <div className="guru-panel__profile-text">
           <strong>{person}</strong>
           <em>{entry.entity}</em>
-          <button
-            type="button"
-            className={`guru-panel__live${profile ? ' is-live' : ''}`}
-            onClick={() => loadLive(liveKey, { force: true })}
-            disabled={liveState?.status === 'loading'}
-            title={en ? 'Refresh' : '새로고침'}
-          >
-            {liveText}
-          </button>
+          <div className="guru-panel__profile-meta">
+            <button
+              type="button"
+              className={`guru-panel__live${profile ? ' is-live' : ''}`}
+              onClick={() => loadLive(liveKey, { force: true })}
+              disabled={liveState?.status === 'loading'}
+              title={en ? 'Refresh' : '새로고침'}
+            >
+              {liveText}
+            </button>
+            {fund?.period && fund?.source !== 'ApeWisdom' ? (
+              <span className="guru-panel__asof">
+                {en
+                  ? `As of ${fund.period} (${fund.source ?? '13F'})`
+                  : `${fund.period} 기준 (${fund.source ?? '13F'})`}
+              </span>
+            ) : null}
+          </div>
         </div>
         {guru && mode === 'preview' ? (
           <button
@@ -799,7 +809,7 @@ export function GuruPanel({ analyticsSummary, activePortfolio, language, onInter
                 target="_blank"
                 rel="noreferrer"
               >
-                DART 전자공시
+                {en ? 'DART Filings' : 'DART 전자공시'}
               </a>
               {` · ${dart.owners.settled ?? ''}`}
             </li>

@@ -54,7 +54,7 @@ export function DartCards({ dart, language }) {
                   {holder.reason}
                   {holder.rateChange ? (
                     <em className={holder.rateChange > 0 ? 'positive' : 'negative'}>
-                      {`${holder.rateChange > 0 ? '+' : ''}${holder.rateChange.toFixed(2)}%p`}
+                      {`${holder.rateChange > 0 ? '+' : ''}${holder.rateChange.toFixed(2)}${en ? 'pp' : '%p'}`}
                     </em>
                   ) : null}
                 </span>

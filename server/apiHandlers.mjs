@@ -48,6 +48,7 @@ import {
   fetchBuzzProfile,
   fetchEtfProfile,
   fetchSecProfile,
+  matchCuratedSecEntities,
   normalizeCik,
   searchSecEntities,
 } from './secFilings.mjs';
@@ -273,6 +274,8 @@ export async function handleMarketLiveRequest({ method, query, clientKey, sendJs
     return;
   }
 
+  const language = queryValue(query, 'language', 'lang') === 'en' ? 'en' : 'ko';
+
   try {
     const ticker = cleanQueryText(queryValue(query, 'ticker'), 40);
     const name = cleanQueryText(queryValue(query, 'name'), 120);
@@ -282,7 +285,11 @@ export async function handleMarketLiveRequest({ method, query, clientKey, sendJs
       return;
     }
 
-    sendJson(200, await getLiveMarketDataWithCache({ ticker, name }));
+    const payload = await getLiveMarketDataWithCache({ ticker, name });
+    const cacheHeaders = payload?.stale
+      ? { 'Cache-Control': 'no-store' }
+      : { 'Cache-Control': 'public, max-age=15, s-maxage=15, stale-while-revalidate=30' };
+    sendJson(200, payload, cacheHeaders);
   } catch (error) {
     if (error?.name === 'AbortError') {
       recordApiError('market-live', 'market-live-timeout', error);
@@ -291,11 +298,23 @@ export async function handleMarketLiveRequest({ method, query, clientKey, sendJs
     }
     // Provider error codes stay in the log; the response says what the caller can act on.
     if (error?.message === 'symbol-not-found') {
-      sendJson(404, { error: 'symbol-not-found', message: '해당 종목을 찾지 못했습니다. 티커를 확인해 주세요.' });
+      sendJson(404, {
+        error: 'symbol-not-found',
+        message:
+          language === 'en'
+            ? 'Symbol not found. Please check the ticker.'
+            : '해당 종목을 찾지 못했습니다. 티커를 확인해 주세요.',
+      });
       return;
     }
     recordApiError('provider', 'market-live-failed', error);
-    sendJson(502, { error: 'quote-unavailable', message: '지금은 시세를 가져올 수 없습니다. 잠시 후 다시 시도해 주세요.' });
+    sendJson(502, {
+      error: 'quote-unavailable',
+      message:
+        language === 'en'
+          ? 'Live quote is temporarily unavailable. Please try again shortly.'
+          : '지금은 시세를 가져올 수 없습니다. 잠시 후 다시 시도해 주세요.',
+    });
   }
 }
 
@@ -313,13 +332,18 @@ export async function handleMarketSearchRequest({ method, query, clientKey, send
     const searchQuery = cleanQueryText(queryValue(query, 'query', 'q'), 120);
     const limit = Math.min(12, Math.max(1, Number(queryValue(query, 'limit') || 10) || 10));
 
-    if (searchQuery.length < 2 && !/[가-힣]/.test(searchQuery)) {
+    // Allow 1-character queries for Hangul or single-letter US tickers (e.g. V, F, T, O, C).
+    if (searchQuery.length < 1) {
       sendJson(200, { suggestions: [] });
       return;
     }
 
     const suggestions = await searchMarketSymbolSuggestions(searchQuery, { limit });
-    sendJson(200, { suggestions });
+    sendJson(
+      200,
+      { suggestions },
+      { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' },
+    );
   } catch (error) {
     sendProviderError(sendJson, error, 'Market search failed.', 'market-search-failed');
   }
@@ -353,12 +377,14 @@ export async function handleGuruSearchRequest({ method, query, clientKey, sendJs
   }
   // Korean listed companies answer locally (no network); SEC results are added when configured.
   const korean = searchKoreanCompanies(text).map((company) => ({ ...company, source: 'dart' }));
+  const cacheHeaders = { 'Cache-Control': 'public, max-age=120, s-maxage=600, stale-while-revalidate=1200' };
   try {
-    const sec = !/[^ -~]/.test(text) ? await searchSecEntities(text) : [];
-    sendJson(200, { results: [...korean, ...sec] });
+    const sec = !/[^ -~]/.test(text) ? await searchSecEntities(text) : matchCuratedSecEntities(text);
+    sendJson(200, { results: [...korean, ...sec] }, cacheHeaders);
   } catch (error) {
-    if (korean.length) {
-      sendJson(200, { results: korean });
+    const curated = matchCuratedSecEntities(text);
+    if (korean.length || curated.length) {
+      sendJson(200, { results: [...korean, ...curated] }, cacheHeaders);
       return;
     }
     sendSecError(sendJson, error, 'gurus-search-failed');
@@ -427,10 +453,10 @@ export async function handleGuruQuotesRequest({ method, query, clientKey, sendJs
 }
 
 // SEC and Yahoo have nothing for Korean listings; their statements come from DART.
-async function fetchFinancialsWithDart({ ticker, name }) {
+async function fetchFinancialsWithDart({ ticker, name, language = 'ko' }) {
   const fromDart = async (symbol) => {
     try {
-      return await fetchKoreanFinancials(symbol);
+      return await fetchKoreanFinancials(symbol, { language });
     } catch (error) {
       if (!(error instanceof DartNotConfiguredError)) {
         recordApiError('provider', 'dart-financials-failed', error);
@@ -444,7 +470,7 @@ async function fetchFinancialsWithDart({ ticker, name }) {
     return direct;
   }
 
-  const payload = await fetchCompanyFinancialsFromProviders({ ticker, name });
+  const payload = await fetchCompanyFinancialsFromProviders({ ticker, name, language });
   return payload.status === 'empty' && !ticker ? ((await fromDart(payload.symbol)) ?? payload) : payload;
 }
 
@@ -461,13 +487,19 @@ export async function handleMarketFinancialsRequest({ method, query, clientKey, 
   try {
     const ticker = cleanQueryText(queryValue(query, 'ticker'), 40);
     const name = cleanQueryText(queryValue(query, 'name'), 120);
+    const language = queryValue(query, 'language', 'lang') === 'en' ? 'en' : 'ko';
 
     if (!ticker && !name) {
       sendJson(400, { error: 'Provide ticker or name.' });
       return;
     }
 
-    sendJson(200, await fetchFinancialsWithDart({ ticker, name }));
+    const payload = await fetchFinancialsWithDart({ ticker, name, language });
+    const cacheHeaders =
+      payload?.status === 'ok'
+        ? { 'Cache-Control': 'public, max-age=300, s-maxage=900, stale-while-revalidate=1800' }
+        : undefined;
+    sendJson(200, payload, cacheHeaders);
   } catch (error) {
     sendProviderError(sendJson, error, 'Company financials fetch failed.', 'market-financials-failed');
   }
@@ -530,7 +562,11 @@ async function fetchMarketNewsWithFinnhubPromotion({ query, tickers, language, m
           signal,
         });
         combinedItems = sortByPublishedAtDesc([...combinedItems, ...(domesticPayload?.items ?? [])]);
-        source = domesticPayload?.items?.length ? 'Finnhub + 네이버' : source;
+        source = domesticPayload?.items?.length
+          ? language === 'en'
+            ? 'Finnhub + Naver'
+            : 'Finnhub + 네이버'
+          : source;
       } catch {
         // The domestic half failing shouldn't throw away the foreign half already in hand.
       }

@@ -185,6 +185,7 @@ export function MarketLivePreview({
       ticker: symbol,
       name: displayName,
       signal: controller.signal,
+      language,
     })
       .then((payload) => {
         if (controller.signal.aborted) {

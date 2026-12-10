@@ -9,6 +9,23 @@ export function readStoredOption(key, allowed, fallback) {
   return allowed.includes(value) ? value : fallback;
 }
 
+// First-visit language detection: Korean browser locales get 'ko', all other locales default to
+// 'en' so international visitors land on an immediately readable interface without hunting in Settings.
+export function detectPreferredLanguage() {
+  if (typeof navigator === 'undefined') {
+    return 'ko';
+  }
+
+  const locales = Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : [navigator.language];
+  const primary = String(locales.find(Boolean) ?? '').trim().toLowerCase();
+  if (!primary) {
+    return 'ko';
+  }
+  return primary.startsWith('ko') ? 'ko' : 'en';
+}
+
 export const ANONYMOUS_WORKSPACE_ID = 'anonymous';
 export const GUEST_WORKSPACE_PREFIX = 'guest:';
 

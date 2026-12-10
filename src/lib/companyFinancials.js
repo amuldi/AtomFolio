@@ -109,7 +109,20 @@ function formatCompactNumber(value, currency = '') {
   const formatted = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: absValue >= unit.divisor * 100 ? 0 : 1,
   }).format(numeric / unit.divisor);
-  const prefix = currency === 'USD' ? '$' : currency === 'KRW' ? '₩' : '';
+  const CURRENCY_PREFIX = {
+    USD: '$',
+    KRW: '₩',
+    EUR: '€',
+    GBP: '£',
+    JPY: '¥',
+    CNY: '¥',
+    HKD: 'HK$',
+    CAD: 'CA$',
+    AUD: 'A$',
+    CHF: 'CHF ',
+    INR: '₹',
+  };
+  const prefix = CURRENCY_PREFIX[currency] ?? (currency ? `${currency} ` : '');
 
   return `${prefix}${formatted}${unit.suffix}`;
 }
@@ -293,7 +306,8 @@ function pickLatestSecMetric({ companyFacts, key, label, concepts, unit = 'USD',
   };
 }
 
-async function fetchSecFinancials(symbol, signal) {
+async function fetchSecFinancials(symbol, signal, language = 'ko') {
+  const en = language === 'en';
   const secTicker = normalizeSecTicker(symbol);
   if (!secTicker) {
     return null;
@@ -321,63 +335,63 @@ async function fetchSecFinancials(symbol, signal) {
     pickLatestSecMetric({
       companyFacts,
       key: 'revenue',
-      label: '매출',
+      label: en ? 'Revenue' : '매출',
       concepts: SEC_CONCEPTS.revenue,
       forms: annualForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'operatingIncome',
-      label: '영업이익',
+      label: en ? 'Operating Income' : '영업이익',
       concepts: SEC_CONCEPTS.operatingIncome,
       forms: annualForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'netIncome',
-      label: '순이익',
+      label: en ? 'Net Income' : '순이익',
       concepts: SEC_CONCEPTS.netIncome,
       forms: annualForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'operatingCashFlow',
-      label: '영업현금흐름',
+      label: en ? 'Operating Cash Flow' : '영업현금흐름',
       concepts: SEC_CONCEPTS.operatingCashFlow,
       forms: annualForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'assets',
-      label: '총자산',
+      label: en ? 'Total Assets' : '총자산',
       concepts: SEC_CONCEPTS.assets,
       forms: recentForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'liabilities',
-      label: '총부채',
+      label: en ? 'Total Liabilities' : '총부채',
       concepts: SEC_CONCEPTS.liabilities,
       forms: recentForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'equity',
-      label: '자본총계',
+      label: en ? 'Total Equity' : '자본총계',
       concepts: SEC_CONCEPTS.equity,
       forms: recentForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'cash',
-      label: '현금성자산',
+      label: en ? 'Cash & Equivalents' : '현금성자산',
       concepts: SEC_CONCEPTS.cash,
       forms: recentForms,
     }),
     pickLatestSecMetric({
       companyFacts,
       key: 'dilutedEps',
-      label: '희석 EPS',
+      label: en ? 'Diluted EPS' : '희석 EPS',
       concepts: SEC_CONCEPTS.dilutedEps,
       unit: ['USD/shares', 'USD-per-shares'],
       forms: annualForms,
@@ -396,7 +410,7 @@ async function fetchSecFinancials(symbol, signal) {
       ? [
           {
             key: 'sec-statements',
-            title: '최근 공시 재무',
+            title: en ? 'Latest Filings' : '최근 공시 재무',
             source: 'SEC EDGAR',
             metrics: statementMetrics,
           },
@@ -405,7 +419,8 @@ async function fetchSecFinancials(symbol, signal) {
   };
 }
 
-async function fetchYahooFinancials(symbol, signal) {
+async function fetchYahooFinancials(symbol, signal, language = 'ko') {
+  const en = language === 'en';
   const cleanSymbol = normalizeTicker(symbol);
   if (!cleanSymbol) {
     return null;
@@ -455,19 +470,19 @@ async function fetchYahooFinancials(symbol, signal) {
     };
   };
   const metrics = [
-    metric({ key: 'marketCap', label: '시가총액', sourceValue: price.marketCap ?? summaryDetail.marketCap }),
-    metric({ key: 'enterpriseValue', label: '기업가치', sourceValue: stats.enterpriseValue }),
-    metric({ key: 'totalRevenue', label: '매출(TTM)', sourceValue: financialData.totalRevenue }),
+    metric({ key: 'marketCap', label: en ? 'Market Cap' : '시가총액', sourceValue: price.marketCap ?? summaryDetail.marketCap }),
+    metric({ key: 'enterpriseValue', label: en ? 'Enterprise Value' : '기업가치', sourceValue: stats.enterpriseValue }),
+    metric({ key: 'totalRevenue', label: en ? 'Revenue (TTM)' : '매출(TTM)', sourceValue: financialData.totalRevenue }),
     metric({ key: 'ebitda', label: 'EBITDA', sourceValue: financialData.ebitda }),
-    metric({ key: 'totalCash', label: '현금', sourceValue: financialData.totalCash }),
-    metric({ key: 'totalDebt', label: '부채', sourceValue: financialData.totalDebt }),
-    metric({ key: 'trailingPe', label: 'PER', sourceValue: summaryDetail.trailingPE ?? stats.trailingPE, formatter: 'ratio', unit: 'x' }),
-    metric({ key: 'forwardPe', label: '선행 PER', sourceValue: summaryDetail.forwardPE ?? stats.forwardPE, formatter: 'ratio', unit: 'x' }),
-    metric({ key: 'priceToBook', label: 'PBR', sourceValue: stats.priceToBook, formatter: 'ratio', unit: 'x' }),
-    metric({ key: 'debtToEquity', label: '부채비율', sourceValue: financialData.debtToEquity, formatter: 'ratio' }),
+    metric({ key: 'totalCash', label: en ? 'Cash' : '현금', sourceValue: financialData.totalCash }),
+    metric({ key: 'totalDebt', label: en ? 'Debt' : '부채', sourceValue: financialData.totalDebt }),
+    metric({ key: 'trailingPe', label: en ? 'P/E' : 'PER', sourceValue: summaryDetail.trailingPE ?? stats.trailingPE, formatter: 'ratio', unit: 'x' }),
+    metric({ key: 'forwardPe', label: en ? 'Forward P/E' : '선행 PER', sourceValue: summaryDetail.forwardPE ?? stats.forwardPE, formatter: 'ratio', unit: 'x' }),
+    metric({ key: 'priceToBook', label: en ? 'P/B' : 'PBR', sourceValue: stats.priceToBook, formatter: 'ratio', unit: 'x' }),
+    metric({ key: 'debtToEquity', label: en ? 'Debt / Equity' : '부채비율', sourceValue: financialData.debtToEquity, formatter: 'ratio' }),
     metric({ key: 'returnOnEquity', label: 'ROE', sourceValue: financialData.returnOnEquity, formatter: 'percent' }),
-    metric({ key: 'profitMargins', label: '순이익률', sourceValue: financialData.profitMargins, formatter: 'percent' }),
-    metric({ key: 'revenueGrowth', label: '매출 성장률', sourceValue: financialData.revenueGrowth, formatter: 'percent' }),
+    metric({ key: 'profitMargins', label: en ? 'Net Margin' : '순이익률', sourceValue: financialData.profitMargins, formatter: 'percent' }),
+    metric({ key: 'revenueGrowth', label: en ? 'Revenue Growth' : '매출 성장률', sourceValue: financialData.revenueGrowth, formatter: 'percent' }),
   ].filter(Boolean);
 
   return {
@@ -480,7 +495,7 @@ async function fetchYahooFinancials(symbol, signal) {
       ? [
           {
             key: 'yahoo-key-statistics',
-            title: '시장 재무지표',
+            title: en ? 'Market Multiples' : '시장 재무지표',
             source: 'Yahoo Finance',
             metrics,
           },
@@ -489,7 +504,8 @@ async function fetchYahooFinancials(symbol, signal) {
   };
 }
 
-function mergeFinancialPayloads({ resolved, secFinancials, yahooFinancials }) {
+function mergeFinancialPayloads({ resolved, secFinancials, yahooFinancials, language = 'ko' }) {
+  const en = language === 'en';
   const sections = [
     ...(secFinancials?.sections ?? []),
     ...(yahooFinancials?.sections ?? []),
@@ -513,15 +529,18 @@ function mergeFinancialPayloads({ resolved, secFinancials, yahooFinancials }) {
       : [
           {
             code: 'financials-unavailable',
-            message: '확인 가능한 기업 재무정보를 가져오지 못했습니다.',
+            message: en
+              ? 'No public company financials were found for this symbol.'
+              : '확인 가능한 기업 재무정보를 가져오지 못했습니다.',
           },
         ],
   };
 }
 
-export async function fetchCompanyFinancialsFromProviders({ ticker, name, signal } = {}) {
+export async function fetchCompanyFinancialsFromProviders({ ticker, name, signal, language = 'ko' } = {}) {
+  const lang = language === 'en' ? 'en' : 'ko';
   const resolved = await resolveFinancialSymbol({ ticker, name, signal });
-  const cacheKey = normalizeTicker(resolved.symbol || resolved.name);
+  const cacheKey = `${normalizeTicker(resolved.symbol || resolved.name)}:${lang}`;
   const cached = financialsCache.get(cacheKey);
 
   if (cached && Date.now() - cached.cachedAt < FINANCIALS_CACHE_TTL_MS) {
@@ -529,12 +548,12 @@ export async function fetchCompanyFinancialsFromProviders({ ticker, name, signal
   }
 
   const [secResult, yahooResult] = await Promise.allSettled([
-    fetchSecFinancials(resolved.symbol, signal),
-    fetchYahooFinancials(resolved.symbol, signal),
+    fetchSecFinancials(resolved.symbol, signal, lang),
+    fetchYahooFinancials(resolved.symbol, signal, lang),
   ]);
   const secFinancials = secResult.status === 'fulfilled' ? secResult.value : null;
   const yahooFinancials = yahooResult.status === 'fulfilled' ? yahooResult.value : null;
-  const payload = mergeFinancialPayloads({ resolved, secFinancials, yahooFinancials });
+  const payload = mergeFinancialPayloads({ resolved, secFinancials, yahooFinancials, language: lang });
 
   financialsCache.set(cacheKey, {
     cachedAt: Date.now(),
@@ -544,7 +563,8 @@ export async function fetchCompanyFinancialsFromProviders({ ticker, name, signal
   return payload;
 }
 
-export async function fetchCompanyFinancials({ ticker, name, signal } = {}) {
+export async function fetchCompanyFinancials({ ticker, name, signal, language = 'ko' } = {}) {
+  const lang = language === 'en' ? 'en' : 'ko';
   if (typeof window !== 'undefined') {
     const url = new URL('/api/market/financials', window.location.origin);
     const cleanTicker = String(ticker ?? '').trim();
@@ -556,6 +576,7 @@ export async function fetchCompanyFinancials({ ticker, name, signal } = {}) {
     if (cleanName) {
       url.searchParams.set('name', cleanName);
     }
+    url.searchParams.set('language', lang);
 
     try {
       const response = await fetchWithTimeout(url.toString(), { signal, cache: 'no-store' });
@@ -568,5 +589,5 @@ export async function fetchCompanyFinancials({ ticker, name, signal } = {}) {
     }
   }
 
-  return fetchCompanyFinancialsFromProviders({ ticker, name, signal });
+  return fetchCompanyFinancialsFromProviders({ ticker, name, signal, language: lang });
 }

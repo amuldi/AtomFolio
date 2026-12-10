@@ -30,10 +30,26 @@ export function useFormatters(en) {
       notation: 'compact',
       maximumFractionDigits: 1,
     });
+    const currencySymbol = (currency = 'USD') => {
+      const code = String(currency || 'USD').toUpperCase();
+      if (code === 'KRW') return '₩';
+      if (code === 'EUR') return '€';
+      if (code === 'GBP') return '£';
+      if (code === 'JPY' || code === 'CNY') return '¥';
+      if (code === 'HKD') return 'HK$';
+      if (code === 'CAD') return 'CA$';
+      if (code === 'AUD') return 'A$';
+      return '$';
+    };
     return {
       shares: (value) => (Number.isFinite(value) ? compact.format(value) : '-'),
       usd: (value) => (Number.isFinite(value) ? usd.format(value) : '-'),
-      price: (value) => (Number.isFinite(value) && value > 0 ? `$${value.toFixed(2)}` : '-'),
+      price: (value, currency = 'USD') => {
+        if (!Number.isFinite(value) || value <= 0) return '-';
+        const code = String(currency || 'USD').toUpperCase();
+        const digits = code === 'KRW' || code === 'JPY' ? 0 : 2;
+        return `${currencySymbol(code)}${value.toLocaleString(en ? 'en-US' : 'ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+      },
       percent: (value) => (Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '-'),
     };
   }, [en]);
