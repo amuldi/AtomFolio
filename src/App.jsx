@@ -5376,8 +5376,16 @@ export default function App() {
     return createPortfolioScorecard(deferredPortfolioItems, language, {
       weightPreset: scoreWeightPreset,
       fxRates: displayFxRates,
+      timelineItems: deferredPortfolioTimelineItems,
     });
-  }, [hasPortfolio, language, deferredPortfolioItems, scoreWeightPreset, displayFxRates]);
+  }, [
+    hasPortfolio,
+    language,
+    deferredPortfolioItems,
+    deferredPortfolioTimelineItems,
+    scoreWeightPreset,
+    displayFxRates,
+  ]);
   const overallPortfolioScorecard = useMemo(() => {
     if (!allPortfolioItems.length) {
       return null;
@@ -5386,8 +5394,12 @@ export default function App() {
     return createPortfolioScorecard(allPortfolioItems, language, {
       weightPreset: scoreWeightPreset,
       fxRates: displayFxRates,
+      // One timeline per portfolio, so a ticker held in two accounts stays two holdings.
+      timelineGroups: portfolioEntries.map((entry) =>
+        entry.timelineItems?.length ? entry.timelineItems : (entry.items ?? []),
+      ),
     });
-  }, [allPortfolioItems, language, scoreWeightPreset, displayFxRates]);
+  }, [allPortfolioItems, portfolioEntries, language, scoreWeightPreset, displayFxRates]);
   const showCenterClearHit = Boolean(selectedAtomId || activeGroupKey || groupAnchorAtomId);
   // Center click: with something selected it clears the selection (as before); with nothing
   // selected it refreshes live prices, shown as light running out from the nucleus.

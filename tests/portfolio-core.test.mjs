@@ -8,7 +8,7 @@ import {
 } from '../src/lib/portfolioIngestionCore.js';
 import { createPortfolioAllocation } from '../src/lib/portfolioAllocation.js';
 import { createPortfolioHeatmap } from '../src/lib/portfolioHeatmap.js';
-import { createPortfolioScorecard } from '../src/lib/portfolioScoring.js';
+import { createPortfolioScorecard, overallScoreFor } from '../src/lib/portfolioScoring.js';
 import { searchMarketSymbolSuggestions } from '../src/lib/liveMarketData.js';
 
 const sampleExpectations = [
@@ -243,13 +243,113 @@ test('scorecard weighs holdings by market value, not equally', () => {
   assert.match(lopsided.explanations.diversification, /1\.1개/);
 });
 
-test('scorecard return is weighted by position size', () => {
-  const small = scoreHolding('small', 100_000, { detail: '+300%' });
-  const large = scoreHolding('large', 9_900_000, { detail: '-10%' });
+test('scorecard return is total profit over total cost, not a mean of per-stock returns', () => {
+  const withCost = (marketValue, buyAmount, detail) => ({
+    detail,
+    fields: [
+      { label: '평가금액', value: String(marketValue) },
+      { label: '매수가', value: String(buyAmount) },
+      { label: '보유수량', value: '1' },
+      { label: '통화', value: 'KRW' },
+    ],
+  });
+  const small = scoreHolding('small', 100_000, withCost(100_000, 25_000, '+300%'));
+  const large = scoreHolding('large', 9_900_000, withCost(9_900_000, 11_000_000, '-10%'));
   const scorecard = createPortfolioScorecard([small, large], 'en');
 
-  // Unweighted this would read +145%; weighted by the 1% / 99% split it is -6.9%.
-  assert.match(scorecard.explanations.profitability, /Weighted average return -6\.9%/);
+  // Averaging the two stock returns would read +145%; profit over cost is about -9%.
+  assert.match(scorecard.explanations.profitability, /Cumulative return -9\.\d%/);
+  assert.equal(scorecard.basis.annualized, false);
+});
+
+function monthlyRows(valuesByMonth, { shares = 10, buyPrice = 100_000, code = 'AAA' } = {}) {
+  return valuesByMonth.map((value, index) => ({
+    label: code,
+    code,
+    detail: '',
+    region: '한국',
+    sector: '반도체',
+    style: '성장',
+    risk: '중위험',
+    assetClass: '주식',
+    fields: [
+      { label: '평가일', value: `2026-${String(index + 1).padStart(2, '0')}-28` },
+      { label: '종목 티커', value: code },
+      { label: '매수가', value: String(buyPrice) },
+      { label: '보유수량', value: String(shares) },
+      { label: '평가금액', value: String(value) },
+      { label: '통화', value: 'KRW' },
+    ],
+  }));
+}
+
+test('stability follows measured volatility and drawdown from the monthly history', () => {
+  const holding = [scoreHolding('AAA', 1_000_000)];
+  // 12 monthly values: a steady climb vs the same endpoints with violent swings and a deep dip.
+  const calm = monthlyRows([1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090, 1100, 1110].map((v) => v * 1000));
+  const wild = monthlyRows([1000, 1300, 800, 1250, 700, 1200, 650, 1150, 700, 1100, 800, 1110].map((v) => v * 1000));
+
+  const calmCard = createPortfolioScorecard(holding, 'ko', { timelineItems: calm });
+  const wildCard = createPortfolioScorecard(holding, 'ko', { timelineItems: wild });
+
+  assert.ok(calmCard.basis.series.annualVolatility < 5);
+  assert.ok(wildCard.basis.series.annualVolatility > 60);
+  assert.ok(wildCard.basis.series.maxDrawdown < -40);
+  assert.ok(calmCard.metrics.stability > wildCard.metrics.stability + 30);
+  assert.match(calmCard.explanations.stability, /연환산 변동성/);
+});
+
+test('with under 4 monthly records stability falls back to risk labels and says so', () => {
+  const card = createPortfolioScorecard([scoreHolding('AAA', 1_000_000)], 'en', {
+    timelineItems: monthlyRows([1_000_000, 1_020_000]),
+  });
+
+  assert.equal(card.basis.series, null);
+  assert.match(card.explanations.stability, /Fewer than 4 monthly records/);
+});
+
+test('returns are annualised only once the history reaches a year', () => {
+  const holding = [scoreHolding('AAA', 1_000_000)];
+  const shortCard = createPortfolioScorecard(holding, 'en', {
+    timelineItems: monthlyRows([1000, 1020, 1040, 1060, 1080].map((v) => v * 1000)),
+  });
+  const longRows = [
+    ...monthlyRows([1000, 1010, 1020, 1030, 1040, 1050].map((v) => v * 1000)),
+    ...monthlyRows([1060, 1070, 1080, 1090, 1100, 1110].map((v) => v * 1000)).map((row, index) => ({
+      ...row,
+      fields: row.fields.map((field) =>
+        field.label === '평가일' ? { ...field, value: `2027-${String(index + 1).padStart(2, '0')}-28` } : field,
+      ),
+    })),
+  ];
+  const longCard = createPortfolioScorecard(holding, 'en', { timelineItems: longRows });
+
+  assert.equal(shortCard.basis.annualized, false);
+  assert.equal(longCard.basis.annualized, true);
+  assert.match(longCard.explanations.profitability, /Annualised return/);
+});
+
+test('profitability keeps separating strong returns instead of pinning at the cap', () => {
+  const score = (returnPercent) =>
+    createPortfolioScorecard([scoreHolding('A', 1_000_000, { detail: `+${returnPercent}%` })], 'ko').metrics
+      .profitability;
+
+  assert.ok(score(5) < score(20));
+  assert.ok(score(20) < score(60));
+  assert.ok(score(60) < 98 + 1);
+  assert.ok(score(20) < 95, '+20% must not already be at the ceiling');
+});
+
+test('the timing axis is dropped from the overall score when there are no buy dates', () => {
+  const card = createPortfolioScorecard([scoreHolding('A', 1_000_000)], 'ko');
+
+  assert.deepEqual(card.unmeasured, ['timing']);
+  assert.match(card.explanations.timing, /측정하지 않았고/);
+  // Same metrics, but with timing counted at its radar value of 50, the total would differ.
+  const withTiming = overallScoreFor(card.metrics, 'balanced', []);
+  const without = overallScoreFor(card.metrics, 'balanced', card.unmeasured);
+  assert.equal(card.overall, without);
+  assert.ok(Number.isInteger(withTiming));
 });
 
 test('a financials sector is not mistaken for gold when scoring defensive share', () => {
